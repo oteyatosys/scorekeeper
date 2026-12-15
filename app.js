@@ -34,6 +34,7 @@ const state = {
   game: load(KEY.game, null),
   history: load(KEY.history, []),
   expr: '',
+  quickTail: 0, // how many terms at the end of expr came from quick buttons
   screen: 'setup',
   prevScreen: 'setup',
 };
@@ -199,7 +200,7 @@ function newGame(players, mode, start = 0) {
   const lower = players.map((p) => p.toLowerCase());
   state.recent = [...players, ...state.recent.filter((r) => !lower.includes(r.toLowerCase()))].slice(0, 24);
   save(KEY.recent, state.recent);
-  state.expr = '';
+  state.expr = ''; state.quickTail = 0;
   saveGame();
   show('game');
 }
@@ -256,6 +257,9 @@ function press(key) {
   let e = state.expr;
   const lastOp = /[+-]$/.test(e);
   if (/^\d$/.test(key)) {
+    // typing after a quick button starts a new term instead of extending it
+    if (state.quickTail > 0 && !lastOp) e += '+';
+    state.quickTail = 0;
     const cur = (e.match(/\d+$/) || [''])[0];
     if (cur.length >= 4) return;
     if (cur === '0') e = e.slice(0, -1); // no leading zeros
@@ -265,8 +269,11 @@ function press(key) {
     else if (e === '-') { e = key === '-' ? '-' : ''; }
     else if (lastOp) e = e.slice(0, -1) + key;
     else e += key;
-  } else if (key === 'back') e = e.slice(0, -1);
-  else if (key === 'clear') e = '';
+  } else if (key === 'back') {
+    // a quick-button value is removed as a whole
+    if (!lastOp && state.quickTail > 0) { e = e.replace(/[+-]?\d+$/, ''); state.quickTail--; }
+    else e = e.slice(0, -1);
+  } else if (key === 'clear') { e = ''; state.quickTail = 0; }
   else if (key === 'ok') return commit();
   state.expr = e;
   renderEntry();
@@ -280,6 +287,7 @@ function addQuick(v) {
   else if (/[+-]$/.test(e)) e = e.slice(0, -1) + sign + abs;
   else e += sign + abs;
   state.expr = e;
+  state.quickTail++;
   renderEntry();
 }
 
@@ -290,7 +298,7 @@ function commit() {
   const p = g.current;
   g.turns.push({ p, v, e: terms(e).length > 1 ? prettyExpr(e) : '' });
   g.current = (p + 1) % g.players.length;
-  state.expr = '';
+  state.expr = ''; state.quickTail = 0;
   saveGame();
   renderGame();
   const totalEl = document.getElementById('sbt-' + p);
@@ -302,7 +310,7 @@ function undo() {
   const g = state.game;
   const t = g.turns.pop(); if (!t) return;
   g.current = t.p;
-  state.expr = '';
+  state.expr = ''; state.quickTail = 0;
   saveGame(); renderGame();
   toast(`Removed ${fmt(t.v)} from ${g.players[t.p]}`);
 }
@@ -352,7 +360,7 @@ function openPlayerSheet(p) {
           g.turns.splice(+b.dataset.del, 0, removed); saveGame(); renderGame();
         });
       }
-      if (b.dataset.act === 'jump') { g.current = p; state.expr = ''; saveGame(); renderGame(); closeSheet(); }
+      if (b.dataset.act === 'jump') { g.current = p; state.expr = ''; state.quickTail = 0; saveGame(); renderGame(); closeSheet(); }
       if (b.dataset.act === 'close') closeSheet();
     });
   });

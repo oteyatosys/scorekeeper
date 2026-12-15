@@ -13,6 +13,8 @@
   --radius: 14px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  /* extra room under the status bar: iOS 26 blurs the strip just below it */
+  --top-gap: 0px;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -32,7 +34,10 @@
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; height: 100%; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+@media (display-mode: standalone) {
+  :root { --top-gap: 26px; }
+}
 body {
   background: var(--bg);
   color: var(--text);
@@ -47,7 +52,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   display: flex; flex-direction: column;
   height: 100dvh;
   max-width: 560px; margin: 0 auto;
-  padding-top: var(--safe-top);
+  padding-top: calc(var(--safe-top) + var(--top-gap));
 }
 .scroll { flex: 1; overflow-y: auto; padding: 4px 16px 16px; }
 
@@ -260,7 +265,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .stats-table th { font-size: 13px; color: var(--muted); font-weight: 600; }
 
 .toast {
-  position: fixed; left: 50%; top: calc(56px + var(--safe-top)); transform: translateX(-50%);
+  position: fixed; left: 50%; top: calc(56px + var(--safe-top) + var(--top-gap)); transform: translateX(-50%);
   background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 999px;
   font-size: 14px; z-index: 20; box-shadow: 0 4px 16px rgba(0,0,0,.2);
   display: flex; gap: 12px; align-items: center; white-space: nowrap;
