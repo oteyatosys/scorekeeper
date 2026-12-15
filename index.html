@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Scorekeeper</title>
+<meta name="theme-color" content="#1f6f5c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Scores">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ============ SETUP ============ -->
+<section id="screen-setup" class="screen">
+  <header class="bar">
+    <h1>Scorekeeper</h1>
+    <button class="icon-btn" data-action="show-history" aria-label="History">History</button>
+  </header>
+
+  <div class="scroll">
+    <div id="resume-box" class="card resume" hidden>
+      <div>
+        <strong>Game in progress</strong>
+        <div id="resume-info" class="muted"></div>
+      </div>
+      <button class="btn primary" data-action="resume">Resume</button>
+    </div>
+
+    <label class="label" for="name-input">Players</label>
+    <form id="name-form" class="name-form" autocomplete="off">
+      <input id="name-input" type="text" placeholder="Type a name, press Enter" enterkeyhint="next" autocapitalize="words" maxlength="20">
+      <button class="btn" type="submit">Add</button>
+    </form>
+
+    <ol id="player-list" class="player-list"></ol>
+    <p id="player-empty" class="muted small">Add at least one player. Use the arrows to set the playing order.</p>
+
+    <div id="recent-wrap" hidden>
+      <div class="label">Recent players <span class="muted small">(tap to add)</span></div>
+      <div id="recent-list" class="chips"></div>
+    </div>
+
+    <div class="label">Game type</div>
+    <div class="segmented" id="mode-select">
+      <button data-mode="general">General</button>
+      <button data-mode="triomino">Triomino</button>
+    </div>
+
+    <details class="quick-edit">
+      <summary>Quick buttons for this game type</summary>
+      <p class="muted small">Shortcut buttons shown above the number pad. Use negative values for penalties.</p>
+      <div id="quick-editor"></div>
+      <div class="row gap">
+        <button class="btn small" data-action="quick-add">+ Add button</button>
+        <button class="btn small ghost" data-action="quick-reset">Reset to defaults</button>
+      </div>
+    </details>
+  </div>
+
+  <footer class="footer-actions">
+    <button class="btn ghost" data-action="shuffle">Shuffle order</button>
+    <button class="btn primary big" data-action="start" id="start-btn" disabled>Start game</button>
+  </footer>
+</section>
+
+<!-- ============ GAME ============ -->
+<section id="screen-game" class="screen" hidden>
+  <header class="bar">
+    <button class="icon-btn" data-action="menu" aria-label="Menu">Menu</button>
+    <div class="bar-title"><span id="round-label">Round 1</span></div>
+    <button class="icon-btn" data-action="undo" id="undo-btn" aria-label="Undo last score">Undo</button>
+  </header>
+
+  <ul id="scoreboard" class="scoreboard"></ul>
+
+  <div class="entry">
+    <div class="entry-who">
+      <span id="cur-name" class="cur-name"></span>
+      <span id="cur-total" class="muted"></span>
+    </div>
+    <div class="entry-display">
+      <span id="entry-expr" class="entry-expr"></span>
+      <span id="entry-value" class="entry-value">0</span>
+    </div>
+  </div>
+
+  <div id="quick-row" class="quick-row"></div>
+
+  <div class="keypad" id="keypad">
+    <button data-key="7">7</button><button data-key="8">8</button><button data-key="9">9</button><button data-key="back" class="op" aria-label="Backspace">⌫</button>
+    <button data-key="4">4</button><button data-key="5">5</button><button data-key="6">6</button><button data-key="+" class="op">+</button>
+    <button data-key="1">1</button><button data-key="2">2</button><button data-key="3">3</button><button data-key="-" class="op">−</button>
+    <button data-key="clear" class="op">C</button><button data-key="0">0</button>
+    <button data-key="ok" class="ok" id="ok-btn">✓</button>
+  </div>
+</section>
+
+<!-- ============ RESULTS ============ -->
+<section id="screen-results" class="screen" hidden>
+  <header class="bar">
+    <h1>Results</h1>
+  </header>
+  <div class="scroll">
+    <div id="results-podium"></div>
+  </div>
+  <footer class="footer-actions">
+    <button class="btn ghost" data-action="to-setup">Change players</button>
+    <button class="btn primary big" data-action="rematch">Play again</button>
+  </footer>
+</section>
+
+<!-- ============ HISTORY ============ -->
+<section id="screen-history" class="screen" hidden>
+  <header class="bar">
+    <button class="icon-btn" data-action="history-back" aria-label="Back">‹ Back</button>
+    <div class="bar-title">History</div>
+    <span class="icon-btn spacer"></span>
+  </header>
+  <div class="scroll">
+    <div id="stats"></div>
+    <div id="history-list"></div>
+  </div>
+</section>
+
+<!-- ============ SHEET (modal) ============ -->
+<div id="sheet-backdrop" class="sheet-backdrop" hidden></div>
+<div id="sheet" class="sheet" role="dialog" aria-modal="true" hidden>
+  <div class="sheet-grip"></div>
+  <div id="sheet-body"></div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>
