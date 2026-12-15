@@ -10,10 +10,9 @@ const DEFAULT_QUICK = {
   triomino: [
     { label: 'Bridge', value: 40 },
     { label: 'Hexagon', value: 50 },
-    { label: 'Double hex', value: 60 },
-    { label: 'Triple', value: 10 },
+    { label: 'Start', value: 10 },
+    { label: 'Finish', value: 25 },
     { label: 'Draw', value: -5 },
-    { label: 'Pass', value: -10 },
   ],
 };
 
@@ -39,6 +38,12 @@ const state = {
   prevScreen: 'setup',
 };
 for (const m of Object.keys(DEFAULT_QUICK)) if (!state.quick[m]) state.quick[m] = structuredClone(DEFAULT_QUICK[m]);
+// one-time: replace saved Triomino quick buttons with the new default set
+if (!load('sk.quick.v3', false)) {
+  state.quick.triomino = structuredClone(DEFAULT_QUICK.triomino);
+  save(KEY.quick, state.quick);
+  save('sk.quick.v3', true);
+}
 
 // ---------- helpers ----------
 const $ = (sel) => document.querySelector(sel);
@@ -85,7 +90,11 @@ function show(screen) {
 
 // ---------- sheet (bottom modal) ----------
 function openSheet(html, bind) {
-  $('#sheet-body').innerHTML = html;
+  // fresh element each time, so listeners from earlier sheets don't pile up
+  const old = $('#sheet-body');
+  const body = old.cloneNode(false);
+  old.replaceWith(body);
+  body.innerHTML = html;
   $('#sheet').hidden = false;
   $('#sheet-backdrop').hidden = false;
   if (bind) bind($('#sheet-body'));
@@ -394,98 +403,41 @@ function openMenu() {
 function openEndSheet() {
   const g = state.game;
   const t = totals(g);
-  if (g.mode === 'triomino') return openTriominoEnd();
+  const neg = g.players.map(() => false); // per-row sign: false = add, true = subtract
   openSheet(`
     <h2>Final adjustments</h2>
-    <p class="muted small">Optional: bonus or penalty points before the game is saved. Leave empty for none.</p>
+    <p class="muted small">Optional: bonus or penalty points before the game is saved. Tap + / − to switch between adding and subtracting. Leave empty for none.</p>
     ${g.players.map((p, i) => `
       <div class="adjust-row">
-        <span class="an">${esc(p)}</span><span class="at">${num(t[i])}</span>
-        <button class="btn small" data-neg="${i}" aria-label="Toggle minus">±</button>
-        <input data-adj="${i}" inputmode="numeric" placeholder="0">
+        <span class="an">${esc(p)}<span class="at">${num(t[i])}</span></span>
+        <button class="sign" data-sign="${i}" aria-label="Add or subtract">+</button>
+        <input data-adj="${i}" inputmode="numeric" placeholder="0" maxlength="5">
+        <span class="anew" data-new="${i}"></span>
       </div>`).join('')}
     <div class="menu"><button class="btn primary" data-act="finish">Finish game</button>
     <button class="btn ghost" data-act="close">Cancel</button></div>`, (root) => {
-    root.addEventListener('click', (e) => {
-      const b = e.target.closest('button'); if (!b) return;
-      if (b.dataset.neg) {
-        const inp = root.querySelector(`[data-adj="${b.dataset.neg}"]`);
-        inp.value = inp.value.startsWith('-') ? inp.value.slice(1) : '-' + inp.value;
-      }
-      if (b.dataset.act === 'finish') {
-        const adj = g.players.map((_, i) => parseInt(root.querySelector(`[data-adj="${i}"]`).value, 10) || 0);
-        finishGame(adj);
-      }
-      if (b.dataset.act === 'close') closeSheet();
+    const value = (i) => {
+      const n = parseInt(root.querySelector(`[data-adj="${i}"]`).value.replace(/\D/g, ''), 10) || 0;
+      return neg[i] ? -n : n;
+    };
+    function refresh(i) {
+      const btn = root.querySelector(`[data-sign="${i}"]`);
+      btn.textContent = neg[i] ? '−' : '+';
+      btn.classList.toggle('neg', neg[i]);
+      const v = value(i);
+      root.querySelector(`[data-new="${i}"]`).textContent = v ? '= ' + num(t[i] + v) : '';
+    }
+    root.addEventListener('input', (e) => {
+      const inp = e.target.closest('[data-adj]'); if (!inp) return;
+      const i = +inp.dataset.adj;
+      // a typed minus (hardware keyboard) switches the row to subtract
+      if (/[-−]/.test(inp.value)) { neg[i] = true; inp.value = inp.value.replace(/[-−]/g, ''); }
+      refresh(i);
     });
-  });
-}
-
-// Triomino: whoever goes out gets +25 plus everyone else's remaining tile points.
-// If the game is blocked, the player with the lowest remaining total gets
-// the sum of the others' remaining points minus their own.
-function openTriominoEnd() {
-  const g = state.game;
-  let out = null; // index, or 'blocked'
-  openSheet(`
-    <h2>End of game</h2>
-    <div class="label" style="margin-top:0">Who played their last tile?</div>
-    <div class="chips" id="out-chips">
-      ${g.players.map((p, i) => `<button class="chip" data-out="${i}">${esc(p)}</button>`).join('')}
-      <button class="chip" data-out="blocked">Nobody (blocked)</button>
-    </div>
-    <div id="remain-wrap" hidden>
-      <div class="label">Points left on each player’s tiles</div>
-      <div id="remain-rows"></div>
-      <p id="end-preview" class="card"></p>
-    </div>
-    <div class="menu">
-      <button class="btn primary" data-act="finish" disabled>Finish game</button>
-      <button class="btn" data-act="skip">Finish without bonus</button>
-      <button class="btn ghost" data-act="close">Cancel</button>
-    </div>`, (root) => {
-    const finishBtn = root.querySelector('[data-act="finish"]');
-    const remaining = () => g.players.map((_, i) => parseInt(root.querySelector(`[data-rem="${i}"]`)?.value, 10) || 0);
-    function compute() {
-      const r = remaining();
-      const adj = g.players.map(() => 0);
-      if (out === null) return adj;
-      if (out === 'blocked') {
-        const min = Math.min(...r);
-        const w = r.indexOf(min);
-        adj[w] = r.reduce((s, x, i) => (i === w ? s : s + x), 0) - min;
-      } else {
-        adj[out] = 25 + r.reduce((s, x, i) => (i === out ? s : s + x), 0);
-      }
-      return adj;
-    }
-    function preview() {
-      const adj = compute();
-      const w = adj.findIndex((a) => a !== 0);
-      root.querySelector('#end-preview').innerHTML = w >= 0
-        ? `<strong>${esc(g.players[w])}</strong> gets <strong>${fmt(adj[w])}</strong>` +
-          (out !== 'blocked' ? ' <span class="muted small">(25 for going out + others’ tiles)</span>' : ' <span class="muted small">(lowest tiles: others’ tiles minus own)</span>')
-        : '<span class="muted">Enter the remaining tile points.</span>';
-    }
-    function renderRows() {
-      root.querySelector('#remain-wrap').hidden = false;
-      root.querySelector('#remain-rows').innerHTML = g.players.map((p, i) => (out !== 'blocked' && i === out) ? '' : `
-        <div class="adjust-row"><span class="an">${esc(p)}</span>
-        <input data-rem="${i}" inputmode="numeric" placeholder="0"></div>`).join('');
-      finishBtn.disabled = false;
-      preview();
-    }
-    root.addEventListener('input', preview);
     root.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
-      if (b.dataset.out !== undefined) {
-        out = b.dataset.out === 'blocked' ? 'blocked' : +b.dataset.out;
-        root.querySelectorAll('[data-out]').forEach((c) => (c.style.borderStyle = c === b ? 'solid' : 'dashed'));
-        root.querySelectorAll('[data-out]').forEach((c) => (c.style.borderColor = c === b ? 'var(--accent)' : ''));
-        renderRows();
-      }
-      if (b.dataset.act === 'finish') finishGame(compute());
-      if (b.dataset.act === 'skip') finishGame(g.players.map(() => 0));
+      if (b.dataset.sign !== undefined) { const i = +b.dataset.sign; neg[i] = !neg[i]; refresh(i); }
+      if (b.dataset.act === 'finish') finishGame(g.players.map((_, i) => value(i)));
       if (b.dataset.act === 'close') closeSheet();
     });
   });

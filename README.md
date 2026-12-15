@@ -4,7 +4,7 @@ A phone-friendly score keeper for board games, scored turn by turn (Triomino, ca
 
 - Type the player names, then score each turn on a big number pad. After you confirm, it moves straight to the next player.
 - Use the `+` key to add up a tile (`3 + 4 + 5`), and quick buttons for bonuses and penalties.
-- Triomino mode works out the end-of-game bonus for you.
+- Triomino mode adds quick buttons for Bridge (+40), Hexagon (+50), Start (+10), Finish (+25) and Draw (−5).
 - Undo, edit past turns, game history and per-player stats.
 - Works offline and can be installed on your home screen. All data stays on the phone (localStorage).
 

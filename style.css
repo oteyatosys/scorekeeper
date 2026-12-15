@@ -231,13 +231,19 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .turns .t-val.neg { color: var(--danger); }
 .turns button { background: none; border: 0; color: var(--danger); font-size: 14px; padding: 4px 6px; }
 
-.adjust-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-.adjust-row .an { flex: 1; font-weight: 600; }
-.adjust-row .at { color: var(--muted); font-variant-numeric: tabular-nums; }
+.adjust-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.adjust-row .an { flex: 1; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adjust-row .at { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; margin-left: 8px; }
+.adjust-row .sign {
+  width: 44px; height: 44px; border-radius: 10px; border: 0; flex: 0 0 auto;
+  background: var(--accent-soft); color: var(--accent); font-size: 22px; font-weight: 700;
+}
+.adjust-row .sign.neg { background: var(--surface-2); color: var(--danger); }
 .adjust-row input {
-  width: 90px; padding: 10px; border-radius: 10px; border: 1px solid var(--line);
+  width: 80px; padding: 10px; border-radius: 10px; border: 1px solid var(--line);
   background: var(--surface); color: var(--text); font-size: 17px; text-align: right;
 }
+.adjust-row .anew { width: 64px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 
 /* ---------- results & history ---------- */
 .standings { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
