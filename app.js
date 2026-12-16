@@ -98,7 +98,25 @@ function reachedTarget(game, t) {
 function gameQuick(g) {
   return g.quick ?? state.presets.find((p) => p.id === g.mode)?.quick ?? [];
 }
-function roundOf(game) { return Math.floor(game.turns.length / game.players.length) + 1; }
+// Rounds (table rows): a round is one pass around the table, starting from whoever
+// starts it. A turn begins a new round when it is marked as a round start (nr, set by
+// "Start next round with X"), or when that player already scored in the current round.
+function layoutRounds(log, n) {
+  const rows = [];
+  for (const t of log) {
+    let row = rows[rows.length - 1];
+    if (!row || t.nr || row.cells[t.p]) { row = { cells: Array(n), start: t.p }; rows.push(row); }
+    row.cells[t.p] = t;
+  }
+  return rows;
+}
+// the round the next turn belongs to
+function roundOf(g) {
+  const rows = layoutRounds(g.turns, g.players.length);
+  const last = rows[rows.length - 1];
+  if (!last) return 1;
+  return g.newRound || last.cells[g.current] ? rows.length + 1 : rows.length;
+}
 function dateStr(ts) {
   return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) +
     ' · ' + new Date(ts).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
@@ -117,8 +135,11 @@ function toast(msg, actionLabel, action) {
 // ---------- screens ----------
 function show(screen) {
   if (screen !== state.screen) state.prevScreen = state.screen;
+  // remember where History and the table were opened from, for their Back buttons
+  if (screen === 'history' && state.prevScreen !== 'table') state.historyFrom = state.prevScreen;
+  if (screen === 'table' && state.prevScreen !== 'table') state.tableFrom = state.prevScreen;
   state.screen = screen;
-  for (const s of ['setup', 'game', 'results', 'history']) $('#screen-' + s).hidden = s !== screen;
+  for (const s of ['setup', 'game', 'results', 'history', 'table']) $('#screen-' + s).hidden = s !== screen;
   if (screen === 'setup') renderSetup();
   if (screen === 'game') { renderGame(); wakeLock(true); } else wakeLock(false);
   if (screen === 'history') renderHistory();
@@ -135,7 +156,10 @@ function openSheet(html, bind) {
   $('#sheet-backdrop').hidden = false;
   if (bind) bind($('#sheet-body'));
 }
-function closeSheet() { $('#sheet').hidden = true; $('#sheet-backdrop').hidden = true; }
+function closeSheet() {
+  $('#sheet').hidden = true; $('#sheet-backdrop').hidden = true;
+  if (state.screen === 'table' && state.game) openTable(state.game); // show edits made in the sheet
+}
 $('#sheet-backdrop').addEventListener('click', closeSheet);
 
 /* =========================================================
@@ -415,7 +439,8 @@ function commit() {
   const v = evalExpr(e);
   const p = g.current;
   const wasReached = reachedTarget(g, totals(g)).length > 0;
-  g.turns.push({ p, v, e: terms(e).length > 1 ? prettyExpr(e) : '' });
+  g.turns.push({ p, v, e: terms(e).length > 1 ? prettyExpr(e) : '', ...(g.newRound ? { nr: true } : {}) });
+  delete g.newRound;
   g.current = (p + 1) % g.players.length;
   state.expr = ''; state.quickTail = 0;
   saveGame();
@@ -432,6 +457,7 @@ function undo() {
   const g = state.game;
   const t = g.turns.pop(); if (!t) return;
   g.current = t.p;
+  if (t.nr) g.newRound = true; else delete g.newRound; // undoing a round start keeps it pending
   state.expr = ''; state.quickTail = 0;
   saveGame(); renderGame();
   toast(`Removed ${fmt(t.v)} from ${g.players[t.p]}`);
@@ -470,19 +496,30 @@ function openPlayerSheet(p) {
         <button data-del="${idx}">Delete</button>
       </li>`).reverse().join('')}</ul>` : '<p class="muted">No scores yet.</p>'}
     <div class="menu">
-      ${p !== g.current ? `<button class="btn" data-act="jump">Make it ${esc(g.players[p])}’s turn</button>` : ''}
+      ${g.turns.length
+        ? `<button class="btn" data-act="jump">Start next round with ${esc(g.players[p])}</button>`
+        : p !== g.current ? `<button class="btn" data-act="jump">Let ${esc(g.players[p])} start</button>` : ''}
       <button class="btn ghost" data-act="close">Close</button>
     </div>`, (root) => {
     root.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.del) {
-        const removed = g.turns.splice(+b.dataset.del, 1)[0];
+        const idx = +b.dataset.del;
+        const removed = g.turns.splice(idx, 1)[0];
+        const heir = removed.nr && g.turns[idx] && !g.turns[idx].nr ? g.turns[idx] : null;
+        if (heir) heir.nr = true;
         saveGame(); renderGame(); openPlayerSheet(p);
         toast(`Deleted ${fmt(removed.v)}`, 'Undo', () => {
-          g.turns.splice(+b.dataset.del, 0, removed); saveGame(); renderGame();
+          if (heir) delete heir.nr;
+          g.turns.splice(idx, 0, removed); saveGame(); renderGame();
         });
       }
-      if (b.dataset.act === 'jump') { g.current = p; state.expr = ''; state.quickTail = 0; saveGame(); renderGame(); closeSheet(); }
+      if (b.dataset.act === 'jump') {
+        g.current = p;
+        if (g.turns.length) g.newRound = true; else g.start = p;
+        state.expr = ''; state.quickTail = 0; saveGame(); renderGame(); closeSheet();
+        if (g.turns.length) toast(`Round ${roundOf(g)} starts with ${g.players[p]}`);
+      }
       if (b.dataset.act === 'close') closeSheet();
     });
   });
@@ -494,6 +531,7 @@ function openMenu() {
     <h2>Game</h2>
     <div class="menu">
       <button class="btn primary" data-act="end">End game &amp; save result…</button>
+      <button class="btn" data-act="table">Score table</button>
       <button class="btn" data-act="setup">Back to start screen <span class="muted small">(game stays saved)</span></button>
       <button class="btn" data-act="history">History</button>
       <button class="btn danger" data-act="abandon">Discard this game</button>
@@ -502,6 +540,7 @@ function openMenu() {
     root.addEventListener('click', (e) => {
       const a = e.target.closest('[data-act]')?.dataset.act;
       if (a === 'end') openEndSheet();
+      if (a === 'table') { closeSheet(); openTable(state.game); }
       if (a === 'setup') { closeSheet(); show('setup'); }
       if (a === 'history') { closeSheet(); show('history'); }
       if (a === 'abandon' && confirm('Discard this game? Scores will not be saved to history.')) {
@@ -556,6 +595,56 @@ function openEndSheet() {
   });
 }
 
+/* =========================================================
+   SCORE TABLE — players as columns, rounds as rows
+   ========================================================= */
+// g: a game in progress or a history record (turns are in g.turns or g.log)
+function openTable(g) {
+  if (!g) return;
+  const log = Array.isArray(g.turns) ? g.turns : g.log || [];
+  const live = g === state.game;
+  const n = g.players.length;
+  const rows = layoutRounds(log, n);
+  const adj = g.adjust && g.adjust.some((a) => a) ? g.adjust : null;
+  const t = g.players.map((_, i) => log.reduce((s, x) => s + (x.p === i ? x.v : 0), 0) + (adj ? adj[i] : 0));
+  const lead = log.length ? leaders(t, g.low) : [];
+
+  // in a game, outline the cell the next score goes into (maybe in a new row)
+  let nextRow = -1;
+  if (live) { nextRow = roundOf(g) - 1; if (nextRow === rows.length) rows.push({ cells: Array(n), start: g.current }); }
+  if (!rows.length) rows.push({ cells: Array(n), start: -1 });
+
+  const run = g.players.map(() => 0);
+  let body = '';
+  rows.forEach((row, r) => {
+    body += `<tr><th>${r + 1}</th>` + g.players.map((_, i) => {
+      const cell = row.cells[i];
+      const cls = (row.start === i ? 'start ' : '') + (r === nextRow && i === g.current ? 'next' : '');
+      if (!cell) return `<td class="${cls}" data-tp="${i}"></td>`;
+      run[i] += cell.v;
+      const hit = g.target && run[i] >= g.target && run[i] - cell.v < g.target;
+      return `<td class="${cls}" data-tp="${i}"><span class="tv ${cell.v < 0 ? 'neg' : ''}">${fmt(cell.v)}</span>` +
+        `<span class="tr ${hit ? 'hit' : ''}">${num(run[i])}${hit ? ' 🏁' : ''}</span></td>`;
+    }).join('') + '</tr>';
+  });
+  if (adj) body += `<tr class="adj"><th>Adj.</th>${adj.map((a, i) => `<td data-tp="${i}">${a ? `<span class="tv ${a < 0 ? 'neg' : ''}">${fmt(a)}</span>` : ''}</td>`).join('')}</tr>`;
+
+  $('#table-title').textContent = gameName(g);
+  $('#score-table').style.setProperty('--cols', n);
+  $('#score-table').innerHTML = `
+    <thead><tr><th></th>${g.players.map((p, i) => `<th class="${live && i === g.current ? 'cur' : ''}">${esc(p)}</th>`).join('')}</tr></thead>
+    <tbody>${body}</tbody>
+    <tfoot><tr><th>Σ</th>${t.map((x, i) => `<td class="${lead.includes(i) ? 'lead' : ''}">${num(x)}</td>`).join('')}</tr></tfoot>`;
+  $('#score-table').onclick = live ? (e) => {
+    const td = e.target.closest('[data-tp]'); if (td) openPlayerSheet(+td.dataset.tp);
+  } : null;
+  $('#table-note').textContent = live ? '• marks who started each round. Tap a column to see or delete that player’s turns.' :
+    (g.finished ? `${dateStr(g.finished)} · • marks who started each round` : '');
+  show('table');
+  const sc = $('#table-scroll');
+  sc.scrollTop = live ? sc.scrollHeight : 0; // in a game, start at the latest round
+}
+
 function finishGame(adjust) {
   const g = state.game;
   g.adjust = adjust;
@@ -564,8 +653,10 @@ function finishGame(adjust) {
   const record = {
     id: g.id, name: g.name ?? null, mode: g.mode, started: g.started, finished: g.finished,
     players: g.players, totals: t, turns: g.turns.length, target: g.target ?? null, low: !!g.low,
+    log: g.turns.map(({ p, v, nr }) => (nr ? { p, v, nr } : { p, v })), adjust: g.adjust, // for the score table
   };
   state.history.unshift(record);
+  state.lastRecord = record;
   save(KEY.history, state.history);
   state.lastFinished = g;
   state.game = null; saveGame();
@@ -594,7 +685,8 @@ function renderResults(rec) {
       <div class="muted">${winners.length > 1 ? 'tie' : 'wins'} with ${num(best)} points${rec.low ? ' (lowest wins)' : ''}</div>
     </div>
     ${standingsHtml(rec.players, rec.totals, rec.low)}
-    <p class="muted small" style="text-align:center">${gameName(rec)} · ${rec.turns} turns · saved to history</p>`;
+    <p class="muted small" style="text-align:center">${gameName(rec)} · ${rec.turns} turns · saved to history</p>
+    <div style="text-align:center"><button class="btn small" data-action="results-table">Score table</button></div>`;
 }
 
 /* =========================================================
@@ -637,12 +729,17 @@ function renderHistory() {
       <div class="hs">${order.map((i) => `<span class="${win.includes(i) ? 'w' : ''}">${esc(g.players[i])} ${num(g.totals[i])}</span>`).join('')}</div>
       <div class="row" style="justify-content:space-between;margin-top:8px">
         <span class="muted small">${g.turns} turns</span>
-        <button class="btn small ghost danger" data-hdel="${gi}">Delete</button>
+        <span class="row gap">
+          ${g.log ? `<button class="btn small" data-htable="${gi}">Table</button>` : ''}
+          <button class="btn small ghost danger" data-hdel="${gi}">Delete</button>
+        </span>
       </div>
     </div>`;
   }).join('');
 }
 $('#history-list').addEventListener('click', (e) => {
+  const tb = e.target.closest('[data-htable]');
+  if (tb) return openTable(state.history[+tb.dataset.htable]);
   const b = e.target.closest('[data-hdel]'); if (!b) return;
   if (!confirm('Delete this game from history?')) return;
   state.history.splice(+b.dataset.hdel, 1);
@@ -677,7 +774,10 @@ document.addEventListener('click', (e) => {
     }
     case 'to-setup': show('setup'); break;
     case 'show-history': show('history'); break;
-    case 'history-back': show(state.prevScreen === 'history' ? 'setup' : (state.prevScreen === 'game' && state.game ? 'game' : 'setup')); break;
+    case 'history-back': show(state.historyFrom === 'game' && state.game ? 'game' : 'setup'); break;
+    case 'table-back': show(state.tableFrom === 'game' && !state.game ? 'setup' : state.tableFrom || 'setup'); break;
+    case 'game-table': openTable(state.game); break;
+    case 'results-table': openTable(state.lastRecord); break;
   }
 });
 

@@ -86,7 +86,7 @@
 <section id="screen-game" class="screen" hidden>
   <header class="bar">
     <button class="icon-btn" data-action="menu" aria-label="Menu">Menu</button>
-    <div class="bar-title"><span id="round-label">Round 1</span><span id="target-label" class="bar-sub"></span></div>
+    <div class="bar-title" data-action="game-table" role="button" aria-label="Open score table"><span id="round-label">Round 1</span><span id="target-label" class="bar-sub"></span></div>
     <button class="icon-btn" data-action="undo" id="undo-btn" aria-label="Undo last score">Undo</button>
   </header>
 
@@ -146,6 +146,19 @@
     <div id="stats"></div>
     <div id="history-list"></div>
   </div>
+</section>
+
+<!-- ============ SCORE TABLE ============ -->
+<section id="screen-table" class="screen" hidden>
+  <header class="bar">
+    <button class="icon-btn" data-action="table-back" aria-label="Back">‹ Back</button>
+    <div class="bar-title" id="table-title">Score table</div>
+    <span class="icon-btn spacer"></span>
+  </header>
+  <div class="table-scroll" id="table-scroll">
+    <table id="score-table" class="score-table"></table>
+  </div>
+  <p id="table-note" class="muted small table-note"></p>
 </section>
 
 <!-- ============ SHEET (modal) ============ -->
