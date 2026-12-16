@@ -68,6 +68,10 @@ input:focus { outline: 2px solid var(--accent-line); outline-offset: -1px; }
 }
 .bar h1 { font-size: 22px; margin: 0 4px; }
 .bar-title { font-weight: 600; flex: 1; text-align: center; }
+.title-btn { background: none; border: 0; padding: 8px 4px; border-radius: 10px; font-size: inherit; }
+.title-btn:active { background: var(--surface-2); }
+/* iOS only sends taps on non-buttons to the page's handler if they look clickable */
+[data-action], [data-tp] { cursor: pointer; }
 .icon-btn {
   background: none; border: 0; padding: 8px 10px; border-radius: 10px;
   color: var(--accent); font-weight: 600; min-width: 64px;
