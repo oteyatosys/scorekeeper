@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Scorekeeper</title>
-<meta name="theme-color" content="#1f6f5c">
+<meta name="theme-color" content="#334455">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -32,7 +32,7 @@
       <button class="btn primary" data-action="resume">Resume</button>
     </div>
 
-    <label class="label" for="name-input">Players</label>
+    <label class="section-title first" for="name-input">Players</label>
     <form id="name-form" class="name-form" autocomplete="off">
       <input id="name-input" type="text" placeholder="Type a name, press Enter" enterkeyhint="next" autocapitalize="words" maxlength="20">
       <button class="btn" type="submit">Add</button>
@@ -46,25 +46,38 @@
       <div id="recent-list" class="chips"></div>
     </div>
 
-    <div class="label">Game type</div>
-    <div class="segmented" id="mode-select">
-      <button data-mode="general">General</button>
-      <button data-mode="triomino">Triomino</button>
+    <h2 class="section-title">Settings <span id="settings-name" class="muted small"></span></h2>
+
+    <div class="label">Fill from preset</div>
+    <div class="chips" id="preset-list"></div>
+
+    <div class="rules">
+      <div class="rule-row">
+        <span>Winner</span>
+        <div class="segmented" id="winner-select">
+          <button data-low="0">Highest score</button>
+          <button data-low="1">Lowest score</button>
+        </div>
+      </div>
+      <label class="rule-row" for="target-input">
+        <span>Play to</span>
+        <input id="target-input" inputmode="numeric" placeholder="no target" maxlength="5" autocomplete="off">
+        <span class="muted">points</span>
+      </label>
     </div>
 
-    <details class="quick-edit">
-      <summary>Quick buttons for this game type</summary>
-      <p class="muted small">Shortcut buttons shown above the number pad. Use negative values for penalties.</p>
-      <div id="quick-editor"></div>
-      <div class="row gap">
-        <button class="btn small" data-action="quick-add">+ Add button</button>
-        <button class="btn small ghost" data-action="quick-reset">Reset to defaults</button>
-      </div>
-    </details>
+    <div class="label">Quick buttons <span class="muted small">(shown above the number pad, negative for penalties)</span></div>
+    <div id="quick-editor"></div>
+    <button class="btn small" data-action="quick-add">+ Add button</button>
+
+    <div class="row gap preset-actions">
+      <button class="btn small" data-action="settings-clear">Clear</button>
+      <button class="btn small" data-action="preset-save">Save as preset…</button>
+      <button class="btn small ghost danger" data-action="preset-delete" id="preset-delete">Delete presets…</button>
+    </div>
   </div>
 
   <footer class="footer-actions">
-    <button class="btn ghost" data-action="shuffle">Shuffle order</button>
     <button class="btn primary big" data-action="start" id="start-btn" disabled>Start game</button>
   </footer>
 </section>
@@ -73,9 +86,14 @@
 <section id="screen-game" class="screen" hidden>
   <header class="bar">
     <button class="icon-btn" data-action="menu" aria-label="Menu">Menu</button>
-    <div class="bar-title"><span id="round-label">Round 1</span></div>
+    <div class="bar-title"><span id="round-label">Round 1</span><span id="target-label" class="bar-sub"></span></div>
     <button class="icon-btn" data-action="undo" id="undo-btn" aria-label="Undo last score">Undo</button>
   </header>
+
+  <div id="target-banner" class="target-banner" hidden>
+    <span id="target-msg"></span>
+    <button class="btn small primary" data-action="end-game">Finish…</button>
+  </div>
 
   <ul id="scoreboard" class="scoreboard"></ul>
 
@@ -104,13 +122,15 @@
 <!-- ============ RESULTS ============ -->
 <section id="screen-results" class="screen" hidden>
   <header class="bar">
-    <h1>Results</h1>
+    <span class="icon-btn spacer"></span>
+    <div class="bar-title">Results</div>
+    <span class="icon-btn spacer"></span>
   </header>
   <div class="scroll">
     <div id="results-podium"></div>
   </div>
   <footer class="footer-actions">
-    <button class="btn ghost" data-action="to-setup">Change players</button>
+    <button class="btn ghost" data-action="to-setup">Done</button>
     <button class="btn primary big" data-action="rematch">Play again</button>
   </footer>
 </section>

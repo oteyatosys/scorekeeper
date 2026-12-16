@@ -5,19 +5,21 @@
    All data lives in localStorage on the device.
    ========================================================= */
 
-const DEFAULT_QUICK = {
-  general: [],
-  triomino: [
+// A preset is a named set of settings (who wins, target score, quick buttons) that can be
+// filled into the game settings on the start screen. Built-in ones; the user can add more.
+const DEFAULT_PRESETS = [
+  { id: 'triomino', name: 'Triomino', low: false, target: 400, quick: [
     { label: 'Bridge', value: 40 },
     { label: 'Hexagon', value: 50 },
     { label: 'Start', value: 10 },
     { label: 'Finish', value: 25 },
     { label: 'Draw', value: -5 },
-  ],
-};
+  ] },
+];
+const BLANK_SETTINGS = { name: null, low: false, target: null, quick: [] };
 
 // ---------- storage ----------
-const KEY = { setup: 'sk.setup', recent: 'sk.recent', quick: 'sk.quick', game: 'sk.game', history: 'sk.history' };
+const KEY = { setup: 'sk.setup', presets: 'sk.presets', game: 'sk.game', history: 'sk.history' };
 function load(key, fallback) {
   try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; } catch { return fallback; }
 }
@@ -26,10 +28,25 @@ function save(key, value) {
   else localStorage.setItem(key, JSON.stringify(value));
 }
 
+// Build presets from the older per-game-type storage (quick buttons and rules), once.
+function migratePresets() {
+  const oldQuick = load('sk.quick', null), oldRules = load('sk.rules', null);
+  const ps = structuredClone(DEFAULT_PRESETS);
+  const tri = ps[0];
+  // Triomino buttons saved before the v3 defaults are outdated, so skip them
+  if (oldQuick?.triomino && load('sk.quick.v3', false)) tri.quick = oldQuick.triomino;
+  if (oldRules?.triomino) { tri.low = !!oldRules.triomino.low; tri.target = oldRules.triomino.target ?? null; }
+  if (oldQuick?.general?.length || oldRules?.general?.target || oldRules?.general?.low) {
+    ps.push({ id: 'general', name: 'General', low: !!oldRules?.general?.low, target: oldRules?.general?.target ?? null, quick: oldQuick?.general ?? [] });
+  }
+  for (const k of ['sk.quick', 'sk.rules', 'sk.quick.v3', 'sk.recent']) localStorage.removeItem(k);
+  save(KEY.presets, ps);
+  return ps;
+}
+
 const state = {
-  setup: load(KEY.setup, { players: [], mode: 'general' }),
-  recent: load(KEY.recent, []),
-  quick: load(KEY.quick, structuredClone(DEFAULT_QUICK)),
+  setup: load(KEY.setup, { players: [] }),
+  presets: load(KEY.presets, null) ?? migratePresets(),
   game: load(KEY.game, null),
   history: load(KEY.history, []),
   expr: '',
@@ -37,20 +54,27 @@ const state = {
   screen: 'setup',
   prevScreen: 'setup',
 };
-for (const m of Object.keys(DEFAULT_QUICK)) if (!state.quick[m]) state.quick[m] = structuredClone(DEFAULT_QUICK[m]);
-// one-time: replace saved Triomino quick buttons with the new default set
-if (!load('sk.quick.v3', false)) {
-  state.quick.triomino = structuredClone(DEFAULT_QUICK.triomino);
-  save(KEY.quick, state.quick);
-  save('sk.quick.v3', true);
+// The settings for the next game live in setup.settings. Older versions selected a
+// game type or preset instead: start from that one's settings.
+if (!state.setup.settings) {
+  const from = state.presets.find((p) => p.id === (state.setup.preset ?? state.setup.mode));
+  state.setup.settings = from ? copySettings(from) : structuredClone(BLANK_SETTINGS);
+  delete state.setup.preset; delete state.setup.mode;
+  save(KEY.setup, state.setup);
 }
+const cfg = () => state.setup.settings;
+function copySettings(p) {
+  return { name: p.name ?? null, low: !!p.low, target: p.target ?? null, quick: structuredClone(p.quick ?? []) };
+}
+function savePresets() { save(KEY.presets, state.presets); }
 
 // ---------- helpers ----------
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => (n > 0 ? '+' + n : n < 0 ? '−' + Math.abs(n) : '0');
 const num = (n) => (n < 0 ? '−' + Math.abs(n) : String(n));
-const modeName = (m) => (m === 'triomino' ? 'Triomino' : 'General');
+// display name of a game or history record (older ones only have a mode)
+const gameName = (g) => g.name ?? ({ triomino: 'Triomino', general: 'General' }[g.mode] || 'Game');
 
 function totals(game) {
   const t = game.players.map(() => 0);
@@ -61,6 +85,18 @@ function totals(game) {
 function lastScore(game, p) {
   for (let i = game.turns.length - 1; i >= 0; i--) if (game.turns[i].p === p) return game.turns[i];
   return null;
+}
+// indexes of the player(s) currently winning
+function leaders(t, low) {
+  const best = low ? Math.min(...t) : Math.max(...t);
+  return t.map((x, i) => (x === best ? i : -1)).filter((i) => i >= 0);
+}
+function reachedTarget(game, t) {
+  return game.target ? t.map((x, i) => (x >= game.target ? i : -1)).filter((i) => i >= 0) : [];
+}
+// quick buttons of a game; games started before presets existed use the preset's
+function gameQuick(g) {
+  return g.quick ?? state.presets.find((p) => p.id === g.mode)?.quick ?? [];
 }
 function roundOf(game) { return Math.floor(game.turns.length / game.players.length) + 1; }
 function dateStr(ts) {
@@ -117,8 +153,19 @@ function addPlayer(name) {
   return true;
 }
 
+// Name suggestions come from saved games, newest first.
+// Deleting a game from History also removes names that only appeared there.
+function recentNames() {
+  const seen = new Set(), names = [];
+  for (const g of state.history) for (const p of g.players) {
+    const k = p.toLowerCase();
+    if (!seen.has(k)) { seen.add(k); names.push(p); }
+  }
+  return names.slice(0, 24);
+}
+
 function renderSetup() {
-  const { players, mode } = state.setup;
+  const { players } = state.setup;
   const list = $('#player-list');
   list.innerHTML = players.map((p, i) => `
     <li>
@@ -132,18 +179,25 @@ function renderSetup() {
   $('#start-btn').disabled = players.length === 0;
 
   const lower = players.map((p) => p.toLowerCase());
-  const recent = state.recent.filter((r) => !lower.includes(r.toLowerCase()));
+  const recent = recentNames().filter((r) => !lower.includes(r.toLowerCase()));
   $('#recent-wrap').hidden = recent.length === 0;
   $('#recent-list').innerHTML = recent.map((r) => `<button class="chip" data-recent="${esc(r)}">+ ${esc(r)}</button>`).join('');
 
-  for (const b of $('#mode-select').children) b.classList.toggle('on', b.dataset.mode === mode);
+  const cur = cfg();
+  $('#preset-list').innerHTML = state.presets.map((p, i) =>
+    `<button class="chip" data-fill="${i}">${esc(p.name)}</button>`).join('');
+  $('#preset-delete').hidden = state.presets.length === 0;
+  $('#settings-name').textContent = cur.name ? `Filled from ${cur.name}` : '';
+  for (const b of $('#winner-select').children) b.classList.toggle('on', (b.dataset.low === '1') === cur.low);
+  const ti = $('#target-input');
+  if (document.activeElement !== ti) ti.value = cur.target ?? '';
   renderQuickEditor();
 
   const g = state.game;
   $('#resume-box').hidden = !g;
   if (g) {
     const t = totals(g);
-    $('#resume-info').textContent = `${modeName(g.mode)} · Round ${roundOf(g)} · ` +
+    $('#resume-info').textContent = `${gameName(g)} · Round ${roundOf(g)} · ` +
       g.players.map((p, i) => `${p} ${num(t[i])}`).join(', ');
   }
 }
@@ -168,14 +222,63 @@ $('#recent-list').addEventListener('click', (e) => {
   const b = e.target.closest('[data-recent]'); if (b) addPlayer(b.dataset.recent);
 });
 
-$('#mode-select').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-mode]'); if (!b) return;
-  state.setup.mode = b.dataset.mode; saveSetup(); renderSetup();
+$('#target-input').addEventListener('input', (e) => {
+  const n = parseInt(e.target.value.replace(/\D/g, ''), 10);
+  cfg().target = n > 0 ? n : null;
+  saveSetup();
 });
+$('#winner-select').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-low]'); if (!b) return;
+  cfg().low = b.dataset.low === '1';
+  saveSetup(); renderSetup();
+});
+
+$('#preset-list').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-fill]'); if (!b) return;
+  const p = state.presets[+b.dataset.fill];
+  state.setup.settings = copySettings(p);
+  saveSetup(); renderSetup();
+  toast(`Filled from ${p.name}`);
+});
+
+function clearSettings() {
+  state.setup.settings = structuredClone(BLANK_SETTINGS);
+  saveSetup(); renderSetup();
+}
+function saveAsPreset() {
+  const name = (prompt('Save these settings as a preset called:', cfg().name ?? '') || '').trim().replace(/\s+/g, ' ').slice(0, 24);
+  if (!name) return;
+  const existing = state.presets.find((p) => p.name.toLowerCase() === name.toLowerCase());
+  if (existing && !confirm(`Replace the preset “${existing.name}” with these settings?`)) return;
+  const p = { id: existing?.id ?? 'p' + Date.now(), ...copySettings(cfg()), name };
+  if (existing) state.presets[state.presets.indexOf(existing)] = p; else state.presets.push(p);
+  cfg().name = name;
+  savePresets(); saveSetup(); renderSetup();
+  toast(`Saved preset ${name}`);
+}
+function openDeletePresets() {
+  openSheet(`
+    <h2>Delete presets</h2>
+    ${state.presets.length ? `<ul class="turns">${state.presets.map((p, i) => `
+      <li><span class="t-expr" style="color:var(--text);font-size:16px">${esc(p.name)}</span>
+      <button data-pdel="${i}">Delete</button></li>`).join('')}</ul>` : '<p class="muted">No presets.</p>'}
+    <div class="menu"><button class="btn ghost" data-act="close">Close</button></div>`, (root) => {
+    root.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.pdel !== undefined) {
+        const p = state.presets[+b.dataset.pdel];
+        if (!confirm(`Delete the preset “${p.name}”?`)) return;
+        state.presets.splice(+b.dataset.pdel, 1);
+        savePresets(); renderSetup(); openDeletePresets();
+      }
+      if (b.dataset.act === 'close') closeSheet();
+    });
+  });
+}
 
 // quick-button editor
 function renderQuickEditor() {
-  const list = state.quick[state.setup.mode];
+  const list = cfg().quick;
   $('#quick-editor').innerHTML = list.length
     ? list.map((q, i) => `
       <div class="qe-row">
@@ -183,19 +286,19 @@ function renderQuickEditor() {
         <input class="qe-val" data-qi="${i}" data-f="value" value="${q.value}" inputmode="text" placeholder="0">
         <button data-qrm="${i}" aria-label="Remove">✕</button>
       </div>`).join('')
-    : '<p class="muted small">No quick buttons for this game type.</p>';
+    : '<p class="muted small">No quick buttons.</p>';
 }
 $('#quick-editor').addEventListener('input', (e) => {
   const el = e.target; if (!el.dataset.f) return;
-  const q = state.quick[state.setup.mode][+el.dataset.qi];
+  const q = cfg().quick[+el.dataset.qi];
   if (el.dataset.f === 'label') q.label = el.value;
   else q.value = parseInt(el.value.replace('−', '-'), 10) || 0;
-  save(KEY.quick, state.quick);
+  saveSetup();
 });
 $('#quick-editor').addEventListener('click', (e) => {
   const b = e.target.closest('[data-qrm]'); if (!b) return;
-  state.quick[state.setup.mode].splice(+b.dataset.qrm, 1);
-  save(KEY.quick, state.quick); renderQuickEditor();
+  cfg().quick.splice(+b.dataset.qrm, 1);
+  saveSetup(); renderQuickEditor();
 });
 
 /* =========================================================
@@ -203,12 +306,12 @@ $('#quick-editor').addEventListener('click', (e) => {
    ========================================================= */
 function saveGame() { save(KEY.game, state.game); }
 
-function newGame(players, mode, start = 0) {
-  state.game = { id: Date.now(), mode, players: [...players], turns: [], current: start % players.length, start: start % players.length, started: Date.now() };
-  // remember names for next time
-  const lower = players.map((p) => p.toLowerCase());
-  state.recent = [...players, ...state.recent.filter((r) => !lower.includes(r.toLowerCase()))].slice(0, 24);
-  save(KEY.recent, state.recent);
+// settings: the start screen's settings, or a finished game (for "Play again").
+// The game keeps its own copy, so later edits don't change a game in progress.
+function newGame(players, settings, start = 0) {
+  state.game = { id: Date.now(), name: settings.name ?? null,
+    players: [...players], turns: [], current: start % players.length, start: start % players.length, started: Date.now(),
+    target: settings.target ?? null, low: !!settings.low, quick: structuredClone(settings.quick ?? []) };
   state.expr = ''; state.quickTail = 0;
   saveGame();
   show('game');
@@ -217,15 +320,21 @@ function newGame(players, mode, start = 0) {
 function renderGame() {
   const g = state.game; if (!g) return;
   const t = totals(g);
-  const max = Math.max(...t);
+  const lead = leaders(t, g.low);
+  const reached = reachedTarget(g, t);
   const anyScore = g.turns.length > 0;
   $('#round-label').textContent = `Round ${roundOf(g)}`;
+  $('#target-label').textContent = g.target ? ` · to ${g.target}` : '';
+  $('#target-banner').hidden = reached.length === 0;
+  if (reached.length) {
+    $('#target-msg').textContent = `🏁 ${reached.map((i) => g.players[i]).join(' & ')} reached ${g.target}`;
+  }
   $('#undo-btn').disabled = !anyScore;
 
   $('#scoreboard').innerHTML = g.players.map((p, i) => {
     const last = lastScore(g, i);
-    return `<li class="${i === g.current ? 'current' : ''}" data-player="${i}">
-      <span class="sb-name ${anyScore && t[i] === max ? 'lead' : ''}">${esc(p)}</span>
+    return `<li class="${i === g.current ? 'current' : ''} ${reached.includes(i) ? 'reached' : ''}" data-player="${i}">
+      <span class="sb-name ${anyScore && lead.includes(i) ? 'lead' : ''}">${esc(p)}</span>
       <span class="sb-last">${last ? 'last ' + fmt(last.v) : ''}</span>
       <span class="sb-total" id="sbt-${i}">${num(t[i])}</span>
     </li>`;
@@ -238,7 +347,7 @@ function renderGame() {
   const next = g.players[(g.current + 1) % g.players.length];
   $('#ok-btn').innerHTML = g.players.length > 1 ? `✓ <small>→ ${esc(next)}</small>` : '✓';
 
-  $('#quick-row').innerHTML = state.quick[g.mode].map((q, i) =>
+  $('#quick-row').innerHTML = gameQuick(g).map((q, i) =>
     `<button data-quick="${i}" class="${q.value < 0 ? 'neg' : ''}">${esc(q.label)}<span class="qv">${fmt(q.value)}</span></button>`).join('');
 
   renderEntry();
@@ -305,6 +414,7 @@ function commit() {
   const e = state.expr;
   const v = evalExpr(e);
   const p = g.current;
+  const wasReached = reachedTarget(g, totals(g)).length > 0;
   g.turns.push({ p, v, e: terms(e).length > 1 ? prettyExpr(e) : '' });
   g.current = (p + 1) % g.players.length;
   state.expr = ''; state.quickTail = 0;
@@ -312,7 +422,10 @@ function commit() {
   renderGame();
   const totalEl = document.getElementById('sbt-' + p);
   if (totalEl) { totalEl.classList.remove('bump'); void totalEl.offsetWidth; totalEl.classList.add('bump'); }
-  if (navigator.vibrate) navigator.vibrate(15);
+  if (!wasReached && reachedTarget(g, totals(g)).length) {
+    toast(`🏁 ${g.players[p]} reached ${g.target} — finish when you're ready`);
+    if (navigator.vibrate) navigator.vibrate([30, 60, 30]);
+  } else if (navigator.vibrate) navigator.vibrate(15);
 }
 
 function undo() {
@@ -328,7 +441,7 @@ $('#keypad').addEventListener('click', (e) => {
   const b = e.target.closest('[data-key]'); if (b) press(b.dataset.key);
 });
 $('#quick-row').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-quick]'); if (b) addQuick(state.quick[state.game.mode][+b.dataset.quick].value);
+  const b = e.target.closest('[data-quick]'); if (b) addQuick(gameQuick(state.game)[+b.dataset.quick].value);
 });
 document.addEventListener('keydown', (e) => {
   if (state.screen !== 'game' || !$('#sheet').hidden || e.metaKey || e.ctrlKey) return;
@@ -384,7 +497,7 @@ function openMenu() {
       <button class="btn" data-act="setup">Back to start screen <span class="muted small">(game stays saved)</span></button>
       <button class="btn" data-act="history">History</button>
       <button class="btn danger" data-act="abandon">Discard this game</button>
-      <button class="btn ghost" data-act="close">Close</button>
+      <button class="btn ghost sheet-close" data-act="close">Close</button>
     </div>`, (root) => {
     root.addEventListener('click', (e) => {
       const a = e.target.closest('[data-act]')?.dataset.act;
@@ -449,8 +562,8 @@ function finishGame(adjust) {
   g.finished = Date.now();
   const t = totals(g);
   const record = {
-    id: g.id, mode: g.mode, started: g.started, finished: g.finished,
-    players: g.players, totals: t, turns: g.turns.length,
+    id: g.id, name: g.name ?? null, mode: g.mode, started: g.started, finished: g.finished,
+    players: g.players, totals: t, turns: g.turns.length, target: g.target ?? null, low: !!g.low,
   };
   state.history.unshift(record);
   save(KEY.history, state.history);
@@ -461,8 +574,8 @@ function finishGame(adjust) {
   show('results');
 }
 
-function standingsHtml(players, t) {
-  const order = players.map((p, i) => i).sort((a, b) => t[b] - t[a]);
+function standingsHtml(players, t, low) {
+  const order = players.map((p, i) => i).sort((a, b) => (low ? t[a] - t[b] : t[b] - t[a]));
   let place = 0, prev = null;
   return `<ol class="standings">${order.map((i, k) => {
     if (t[i] !== prev) place = k + 1; prev = t[i];
@@ -471,16 +584,17 @@ function standingsHtml(players, t) {
 }
 
 function renderResults(rec) {
-  const max = Math.max(...rec.totals);
-  const winners = rec.players.filter((_, i) => rec.totals[i] === max);
+  const win = leaders(rec.totals, rec.low);
+  const winners = win.map((i) => rec.players[i]);
+  const best = rec.totals[win[0]];
   $('#results-podium').innerHTML = `
     <div class="winner-banner">
       <div class="trophy">🏆</div>
       <div class="wn">${esc(winners.join(' & '))}</div>
-      <div class="muted">${winners.length > 1 ? 'tie' : 'wins'} with ${num(max)} points</div>
+      <div class="muted">${winners.length > 1 ? 'tie' : 'wins'} with ${num(best)} points${rec.low ? ' (lowest wins)' : ''}</div>
     </div>
-    ${standingsHtml(rec.players, rec.totals)}
-    <p class="muted small" style="text-align:center">${modeName(rec.mode)} · ${rec.turns} turns · saved to history</p>`;
+    ${standingsHtml(rec.players, rec.totals, rec.low)}
+    <p class="muted small" style="text-align:center">${gameName(rec)} · ${rec.turns} turns · saved to history</p>`;
 }
 
 /* =========================================================
@@ -496,13 +610,14 @@ function renderHistory() {
   // per-player stats
   const s = {};
   for (const g of h) {
-    const max = Math.max(...g.totals);
+    const win = leaders(g.totals, g.low);
     g.players.forEach((p, i) => {
       const k = p.toLowerCase();
       s[k] ??= { name: p, played: 0, wins: 0, best: -Infinity, sum: 0 };
       s[k].played++; s[k].sum += g.totals[i];
-      s[k].best = Math.max(s[k].best, g.totals[i]);
-      if (g.totals[i] === max) s[k].wins++;
+      // "Best" only counts highest-wins games; a high score is bad in lowest-wins games
+      if (!g.low) s[k].best = Math.max(s[k].best, g.totals[i]);
+      if (win.includes(i)) s[k].wins++;
     });
   }
   const rows = Object.values(s).sort((a, b) => b.wins - a.wins || b.wins / b.played - a.wins / a.played);
@@ -510,16 +625,16 @@ function renderHistory() {
     <div class="label">Players</div>
     <table class="stats-table">
       <tr><th>Name</th><th>Games</th><th>Wins</th><th>Best</th><th>Avg</th></tr>
-      ${rows.map((r) => `<tr><td>${esc(r.name)}</td><td>${r.played}</td><td>${r.wins}</td><td>${num(r.best)}</td><td>${num(Math.round(r.sum / r.played))}</td></tr>`).join('')}
+      ${rows.map((r) => `<tr><td>${esc(r.name)}</td><td>${r.played}</td><td>${r.wins}</td><td>${r.best === -Infinity ? '–' : num(r.best)}</td><td>${num(Math.round(r.sum / r.played))}</td></tr>`).join('')}
     </table>
     <div class="label">Games</div>`;
 
   $('#history-list').innerHTML = h.map((g, gi) => {
-    const max = Math.max(...g.totals);
-    const order = g.players.map((_, i) => i).sort((a, b) => g.totals[b] - g.totals[a]);
+    const win = leaders(g.totals, g.low);
+    const order = g.players.map((_, i) => i).sort((a, b) => (g.low ? g.totals[a] - g.totals[b] : g.totals[b] - g.totals[a]));
     return `<div class="card hist-item">
-      <div class="hh"><strong>${modeName(g.mode)}</strong><span class="muted small">${dateStr(g.finished)}</span></div>
-      <div class="hs">${order.map((i) => `<span class="${g.totals[i] === max ? 'w' : ''}">${esc(g.players[i])} ${num(g.totals[i])}</span>`).join('')}</div>
+      <div class="hh"><strong>${gameName(g)}${g.low ? ' <span class="muted small">· lowest wins</span>' : ''}</strong><span class="muted small">${dateStr(g.finished)}</span></div>
+      <div class="hs">${order.map((i) => `<span class="${win.includes(i) ? 'w' : ''}">${esc(g.players[i])} ${num(g.totals[i])}</span>`).join('')}</div>
       <div class="row" style="justify-content:space-between;margin-top:8px">
         <span class="muted small">${g.turns} turns</span>
         <button class="btn small ghost danger" data-hdel="${gi}">Delete</button>
@@ -542,26 +657,22 @@ document.addEventListener('click', (e) => {
   switch (b.dataset.action) {
     case 'start':
       if (state.game && !confirm('A game is in progress. Discard it and start a new one?')) return;
-      newGame(state.setup.players, state.setup.mode);
+      newGame(state.setup.players, cfg());
       break;
     case 'resume': show('game'); break;
-    case 'shuffle': {
-      const ps = state.setup.players;
-      for (let i = ps.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ps[i], ps[j]] = [ps[j], ps[i]]; }
-      saveSetup(); renderSetup(); break;
-    }
     case 'quick-add':
-      state.quick[state.setup.mode].push({ label: 'Bonus', value: 10 });
-      save(KEY.quick, state.quick); renderQuickEditor(); break;
-    case 'quick-reset':
-      state.quick[state.setup.mode] = structuredClone(DEFAULT_QUICK[state.setup.mode]);
-      save(KEY.quick, state.quick); renderQuickEditor(); break;
+      cfg().quick.push({ label: 'Bonus', value: 10 });
+      saveSetup(); renderQuickEditor(); break;
+    case 'settings-clear': clearSettings(); break;
+    case 'preset-save': saveAsPreset(); break;
+    case 'preset-delete': openDeletePresets(); break;
     case 'menu': openMenu(); break;
+    case 'end-game': openEndSheet(); break;
     case 'undo': undo(); break;
     case 'rematch': {
       const last = state.lastFinished;
       // next game starts with the next player in the order
-      newGame(last.players, last.mode, (last.start ?? 0) + 1);
+      newGame(last.players, { ...last, name: last.name ?? gameName(last), quick: gameQuick(last) }, (last.start ?? 0) + 1);
       break;
     }
     case 'to-setup': show('setup'); break;
