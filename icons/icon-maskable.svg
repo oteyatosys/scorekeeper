@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Android "maskable" icon: full-bleed background, triangle kept inside the central safe zone -->
+  <rect width="512" height="512" fill="#334455"/>
+  <polygon points="256.0,88.0 110.5,340.0 401.5,340.0" fill="#f2f4f6"/>
+  <rect x="224.0" y="267.2" width="64" height="18" fill="#334455"/>
+  <rect x="247.0" y="244.2" width="18" height="64" fill="#334455"/>
+</svg>
