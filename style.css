@@ -40,8 +40,9 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; overflow: hidden; }
 @media (display-mode: standalone) {
-  /* phones with a notch or Dynamic Island have a tall safe area; older ones (SE) about 20px */
-  :root { --top-gap: max(0px, min(26px, calc(var(--safe-top) - 24px))); }
+  /* iOS 26 blurs the strip just below the status bar in home-screen apps. The page
+     starts below the status bar there (safe area 0), so use a fixed gap on all phones. */
+  :root { --top-gap: 26px; }
 }
 body {
   background: var(--bg);
