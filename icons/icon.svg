@@ -1,5 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <rect width="512" height="512" rx="112" fill="#334455"/>
-  <polygon points="256,96 432,400 80,400" fill="#f2f4f6"/>
-  <text x="256" y="360" font-family="Helvetica, Arial, sans-serif" font-size="150" font-weight="700" text-anchor="middle" fill="#334455">+</text>
+  <!-- a score sheet: header row in the light theme blue, three columns, rows of scores -->
+  <rect x="104" y="96" width="304" height="320" rx="40" fill="#f2f4f6"/>
+  <path d="M104 136a40 40 0 0 1 40-40h224a40 40 0 0 1 40 40v52H104z" fill="#9db2c8"/>
+  <g stroke="#334455" stroke-width="14" stroke-linecap="round">
+    <line x1="205" y1="208" x2="205" y2="388"/>
+    <line x1="307" y1="208" x2="307" y2="388"/>
+  </g>
+  <g stroke="#7d93a9" stroke-width="16" stroke-linecap="round">
+    <line x1="140" y1="252" x2="174" y2="252"/><line x1="240" y1="252" x2="274" y2="252"/><line x1="340" y1="252" x2="374" y2="252"/>
+    <line x1="140" y1="300" x2="174" y2="300"/><line x1="240" y1="300" x2="274" y2="300"/><line x1="340" y1="300" x2="374" y2="300"/>
+    <line x1="140" y1="348" x2="174" y2="348"/><line x1="240" y1="348" x2="274" y2="348"/>
+  </g>
 </svg>
