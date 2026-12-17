@@ -99,13 +99,13 @@
   <div id="game-sheet" class="table-scroll game-sheet" hidden></div>
 
   <div class="entry">
-    <div class="entry-who">
-      <span id="cur-name" class="cur-name"></span>
-      <span id="cur-total" class="muted"></span>
-      <button id="edit-cancel" class="icon-btn" data-action="edit-cancel" hidden>Cancel</button>
-    </div>
     <div class="entry-display">
-      <span id="entry-expr" class="entry-expr"></span>
+      <div class="entry-left">
+        <span id="cur-name" class="cur-name"></span>
+        <span class="entry-sub">
+          <span id="entry-expr" class="entry-expr"></span>
+        </span>
+      </div>
       <span id="entry-value" class="entry-value">0</span>
     </div>
   </div>
@@ -117,6 +117,7 @@
     <button data-key="4">4</button><button data-key="5">5</button><button data-key="6">6</button><button data-key="+" class="op">+</button>
     <button data-key="1">1</button><button data-key="2">2</button><button data-key="3">3</button><button data-key="-" class="op">−</button>
     <button data-key="clear" class="op">C</button><button data-key="0">0</button>
+    <button data-key="cancel" class="op cancel" id="cancel-btn" hidden>Cancel</button>
     <button data-key="ok" class="ok" id="ok-btn">✓</button>
   </div>
 </section>

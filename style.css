@@ -40,7 +40,8 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; overflow: hidden; }
 @media (display-mode: standalone) {
-  :root { --top-gap: 26px; }
+  /* phones with a notch or Dynamic Island have a tall safe area; older ones (SE) about 20px */
+  :root { --top-gap: max(0px, min(26px, calc(var(--safe-top) - 24px))); }
 }
 body {
   background: var(--bg);
@@ -190,22 +191,24 @@ input:focus { outline: 2px solid var(--accent-line); outline-offset: -1px; }
 .bump { animation: bump .35s ease; }
 @keyframes bump { 40% { transform: scale(1.25); color: var(--accent); } }
 
-.entry { padding: 10px 16px 6px; }
-.entry-who { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.cur-name { font-size: 22px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entry { padding: 6px 12px 4px; }
+/* name (and total or the sum being typed) on the left, the number on the right */
 .entry-display {
-  display: flex; align-items: baseline; justify-content: flex-end; gap: 10px;
+  display: flex; align-items: center; gap: 10px;
   background: var(--surface); border: 2px solid var(--accent-line); border-radius: var(--radius);
-  padding: 6px 14px; margin-top: 6px; min-height: 62px;
+  padding: 4px 14px; min-height: 58px;
 }
-.entry-expr { flex: 1; color: var(--muted); font-size: 18px; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.entry-value { font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.entry-left { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.cur-name { font-size: 18px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entry-sub { display: flex; align-items: center; gap: 8px; font-size: 14px; min-height: 20px; }
+.entry-expr { color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.entry-value { font-size: 38px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .entry-value.neg { color: var(--danger); }
 .entry-value.empty { color: var(--muted); opacity: .5; }
 
-.quick-row { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 16px; }
+/* quick buttons wrap onto more lines so they are all visible */
+.quick-row { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 12px; }
 .quick-row:empty { display: none; }
-.quick-row::-webkit-scrollbar { display: none; }
 .quick-row button {
   flex: 0 0 auto; border: 1px solid var(--line); background: var(--surface);
   border-radius: 999px; padding: 7px 12px; font-size: 14px; font-weight: 600;
@@ -229,50 +232,55 @@ input:focus { outline: 2px solid var(--accent-line); outline-offset: -1px; }
   font-size: 18px; font-weight: 700;
 }
 .keypad .ok:active { background: var(--accent); filter: brightness(.9); }
-@media (max-height: 640px) {
-  .keypad button { height: 48px; font-size: 22px; }
+/* editing a cell: the wide ✓ key splits into Cancel and Save */
+.keypad .ok.half { grid-column: span 1; }
+.keypad .cancel { font-size: 17px; }
+/* shorter screens (e.g. iPhone SE): smaller keys and score box */
+@media (max-height: 700px) {
+  .keypad button { height: 46px; font-size: 22px; }
   .entry-value { font-size: 32px; }
-  .entry-display { min-height: 52px; }
+  .entry-display { min-height: 50px; }
 }
 
 /* ---------- score table ---------- */
 .table-scroll { flex: 1; overflow: auto; margin: 0 12px; }
 .score-table {
   border-collapse: separate; border-spacing: 0; width: 100%;
-  min-width: calc(44px + var(--cols, 2) * 76px); /* scroll sideways when there are many players */
+  /* equal player columns that don't change width as scores change; at least 76px
+     each, so with many players the table scrolls sideways instead */
+  table-layout: fixed;
+  min-width: calc(28px + var(--cols, 2) * 76px);
   font-variant-numeric: tabular-nums;
 }
-.score-table th, .score-table td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--line); }
+.score-table th, .score-table td { padding: 4px 8px; text-align: right; border-bottom: 1px solid var(--line); line-height: 1.2; }
+/* header: name with the current total below, stays at the top while scrolling */
 .score-table thead th {
   position: sticky; top: 0; z-index: 2; background: var(--bg);
-  font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 110px;
   border-bottom: 2px solid var(--line);
 }
-.score-table thead th.cur { color: var(--accent); }
-.score-table tbody th, .score-table tfoot th, .score-table thead th:first-child {
-  position: sticky; left: 0; z-index: 1; width: 44px; background: var(--bg);
-  color: var(--muted); font-weight: 500; text-align: left;
-}
-.score-table thead th:first-child { z-index: 3; }
-.score-table td { background: var(--surface); }
-.score-table .tt { display: block; font-weight: 700; font-size: 17px; }
-.score-table .tt.hit { color: var(--accent); }
-.score-table .tp { display: block; font-size: 12px; color: var(--muted); }
-.score-table td { position: relative; }
-.score-table td.start::before { content: "•"; position: absolute; left: 6px; top: 4px; color: var(--accent-line); font-size: 16px; line-height: 1; }
-.game-sheet { min-height: 120px; }
+.score-table .hn { display: block; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.score-table .ht { display: block; font-size: 19px; font-weight: 800; white-space: nowrap; }
+.score-table .hn.lead::before { content: "★ "; color: var(--gold); }
+/* whose turn it is: the player's header cell, like the current row in the simple view */
+.score-table thead th.cur { background: var(--accent-soft); border-bottom-color: var(--accent-line); }
+.score-table thead th.cur .hn { color: var(--accent); }
 .score-table thead th[data-name] { cursor: pointer; }
-.score-table td.editing { box-shadow: inset 0 0 0 2px var(--accent); background: var(--accent-soft); }
-.entry.editing .entry-display { border-style: dashed; background: var(--accent-soft); }
-.entry-who .icon-btn { min-width: 0; padding: 4px 8px; }
-.score-table td.next { box-shadow: inset 0 0 0 2px var(--accent-line); }
-.score-table tr.adj th, .score-table tr.adj td { background: var(--accent-soft); }
-.score-table tfoot th, .score-table tfoot td {
-  position: sticky; bottom: 0; z-index: 2; background: var(--surface-2);
-  font-size: 18px; font-weight: 800; border-top: 2px solid var(--line); border-bottom: 0;
+/* narrow round-number column, fixed on the left when scrolling sideways */
+.score-table tbody th, .score-table thead th:first-child {
+  position: sticky; left: 0; z-index: 1; width: 28px; padding: 4px 2px 4px 4px;
+  background: var(--bg); color: var(--muted); font-weight: 500; font-size: 13px; text-align: left;
 }
-.score-table tfoot th { z-index: 3; color: var(--text); }
-.score-table tfoot td.lead::before { content: "★ "; color: var(--gold); font-size: 14px; }
+.score-table thead th:first-child { z-index: 3; background: var(--bg); }
+.score-table td { background: var(--surface); }
+.score-table td { position: relative; }
+.score-table .tt { display: block; font-weight: 700; font-size: 16px; white-space: nowrap; }
+.score-table .flag { position: absolute; left: 4px; top: 4px; font-size: 12px; } /* target reached in this round */
+.score-table .tt.hit { color: var(--accent); }
+.score-table .tp { display: block; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.score-table td.editing { box-shadow: inset 0 0 0 2px var(--accent); background: var(--accent-soft); }
+.score-table tr.adj th, .score-table tr.adj td { background: var(--accent-soft); }
+.game-sheet { min-height: 120px; }
+.entry.editing .entry-display { border-style: dashed; background: var(--accent-soft); }
 .table-note { text-align: center; margin: 8px 16px calc(10px + var(--safe-bottom)); }
 
 /* ---------- sheet ---------- */

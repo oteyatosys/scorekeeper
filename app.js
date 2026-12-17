@@ -50,7 +50,6 @@ const state = {
   game: load(KEY.game, null),
   history: load(KEY.history, []),
   expr: '',
-  quickTail: 0, // how many terms at the end of expr came from quick buttons
   view: load('sk.view', 'simple'), // game screen: 'simple' scoreboard or 'sheet' (score sheet)
   edit: null, // score sheet: the cell being edited, { i, p, r } or { at, p, r } for an empty cell
   screen: 'setup',
@@ -339,7 +338,7 @@ function newGame(players, settings, start = 0) {
   state.game = { id: Date.now(), name: settings.name ?? null,
     players: [...players], turns: [], current: start % players.length, start: start % players.length, started: Date.now(),
     target: settings.target ?? null, low: !!settings.low, quick: structuredClone(settings.quick ?? []) };
-  state.expr = ''; state.quickTail = 0;
+  state.expr = '';
   saveGame();
   show('game');
 }
@@ -356,7 +355,8 @@ function renderGame() {
   if (reached.length) {
     $('#target-msg').textContent = `🏁 ${reached.map((i) => g.players[i]).join(' & ')} reached ${g.target}`;
   }
-  $('#undo-btn').disabled = !anyScore;
+  // while editing a cell, Undo is off so a double tap can't remove a turn by accident
+  $('#undo-btn').disabled = !anyScore || !!state.edit;
 
   const sheet = state.view === 'sheet';
   $('#scoreboard').hidden = sheet;
@@ -375,17 +375,9 @@ function renderGame() {
 
   const ed = state.edit;
   $('.entry').classList.toggle('editing', !!ed);
-  $('#edit-cancel').hidden = !ed;
-  $('#cur-total').hidden = !!ed;
-  if (ed) {
-    $('#cur-name').textContent = `${g.players[ed.p]} · round ${ed.r + 1}`;
-    $('#ok-btn').innerHTML = '✓ Save';
-  } else {
-    $('#cur-name').textContent = g.players[g.current];
-    $('#cur-total').textContent = `total ${num(t[g.current])}`;
-    const next = g.players[(g.current + 1) % g.players.length];
-    $('#ok-btn').innerHTML = g.players.length > 1 ? `✓ <small>→ ${esc(next)}</small>` : '✓';
-  }
+  $('#cancel-btn').hidden = !ed;
+  $('#ok-btn').classList.toggle('half', !!ed);
+  $('#cur-name').textContent = ed ? `${g.players[ed.p]} · round ${ed.r + 1}` : g.players[g.current];
 
   $('#quick-row').innerHTML = gameQuick(g).map((q, i) =>
     `<button data-quick="${i}" class="${q.value < 0 ? 'neg' : ''}">${esc(q.label)}<span class="qv">${fmt(q.value)}</span></button>`).join('');
@@ -398,14 +390,21 @@ function terms(expr) { return expr.match(/[+-]?\d+/g) || []; }
 function evalExpr(expr) { return terms(expr).reduce((s, x) => s + parseInt(x, 10), 0); }
 
 function renderEntry() {
+  const g = state.game;
   const e = state.expr;
   const v = evalExpr(e);
   const valEl = $('#entry-value');
-  valEl.textContent = e ? num(v) : '0';
-  valEl.classList.toggle('neg', v < 0);
+  valEl.textContent = e && e !== '-' ? num(v) : e === '-' ? '−' : '0';
+  valEl.classList.toggle('neg', v < 0 || e === '-');
   valEl.classList.toggle('empty', !e);
-  const multi = terms(e).length > 1 || /[+-]$/.test(e);
-  $('#entry-expr').textContent = multi ? prettyExpr(e) + ' =' : '';
+  // line under the name: what has been entered, term by term (empty when nothing is)
+  $('#entry-expr').textContent = prettyExpr(e);
+
+  if (state.edit) $('#ok-btn').innerHTML = '✓ Save';
+  else {
+    const next = g.players[(g.current + 1) % g.players.length];
+    $('#ok-btn').innerHTML = g.players.length > 1 ? `✓ <small>→ ${esc(next)}</small>` : '✓';
+  }
 }
 function prettyExpr(e) {
   return e.replace(/^-/, '−').replace(/(\d)\+/g, '$1 + ').replace(/(\d)-/g, '$1 − ').replace(/\+$/, ' +').replace(/-$/, ' −');
@@ -415,9 +414,6 @@ function press(key) {
   let e = state.expr;
   const lastOp = /[+-]$/.test(e);
   if (/^\d$/.test(key)) {
-    // typing after a quick button starts a new term instead of extending it
-    if (state.quickTail > 0 && !lastOp) e += '+';
-    state.quickTail = 0;
     const cur = (e.match(/\d+$/) || [''])[0];
     if (cur.length >= 4) return;
     if (cur === '0') e = e.slice(0, -1); // no leading zeros
@@ -427,39 +423,48 @@ function press(key) {
     else if (e === '-') { e = key === '-' ? '-' : ''; }
     else if (lastOp) e = e.slice(0, -1) + key;
     else e += key;
-  } else if (key === 'back') {
-    // a quick-button value is removed as a whole
-    if (!lastOp && state.quickTail > 0) { e = e.replace(/[+-]?\d+$/, ''); state.quickTail--; }
-    else e = e.slice(0, -1);
-  } else if (key === 'clear') { e = ''; state.quickTail = 0; }
+  } else if (key === 'back') e = e.slice(0, -1);
+  else if (key === 'clear') e = '';
   else if (key === 'ok') return commit();
+  else if (key === 'cancel') return cancelEdit();
   state.expr = e;
   renderEntry();
 }
 
-function addQuick(v) {
+// a quick button is a shortcut for typing its value as a term, followed by "+" so the
+// next quick button or typed number becomes a new term: Draw, Draw, 12 → −5 − 5 + 12
+function addQuick(q) {
   let e = state.expr;
-  const sign = v < 0 ? '-' : '+';
-  const abs = String(Math.abs(v));
-  if (!e || e === '-') e = (v < 0 ? '-' : '') + abs;
-  else if (/[+-]$/.test(e)) e = e.slice(0, -1) + sign + abs;
-  else e += sign + abs;
-  state.expr = e;
-  state.quickTail++;
+  const v = q.value, abs = String(Math.abs(v));
+  if (/-$/.test(e)) e += abs; // after a typed −, the value is subtracted, like typing it
+  else if (!e) e = (v < 0 ? '-' : '') + abs;
+  else if (/\+$/.test(e)) e = e.slice(0, -1) + (v < 0 ? '-' : '+') + abs;
+  else e += (v < 0 ? '-' : '+') + abs;
+  state.expr = e + '+';
   renderEntry();
+}
+
+// what a turn stores: score, the sum as typed (to show and to edit later)
+function turnParts() {
+  const e = state.expr.replace(/[+-]$/, '');
+  return { v: evalExpr(e), e: terms(e).length > 1 ? prettyExpr(e) : '', m: e || undefined };
+}
+function withParts(turn, parts) {
+  Object.assign(turn, parts);
+  if (turn.m === undefined) delete turn.m;
+  delete turn.x;
+  return turn;
 }
 
 function commit() {
   if (state.edit) return saveEdit();
   const g = state.game;
-  const e = state.expr;
-  const v = evalExpr(e);
   const p = g.current;
   const wasReached = reachedTarget(g, totals(g)).length > 0;
-  g.turns.push({ p, v, e: terms(e).length > 1 ? prettyExpr(e) : '', ...(g.newRound ? { nr: true } : {}) });
+  g.turns.push(withParts({ p, ...(g.newRound ? { nr: true } : {}) }, turnParts()));
   delete g.newRound;
   g.current = (p + 1) % g.players.length;
-  state.expr = ''; state.quickTail = 0;
+  state.expr = '';
   saveGame();
   renderGame();
   const totalEl = document.getElementById('sbt-' + p);
@@ -471,12 +476,12 @@ function commit() {
 }
 
 function undo() {
-  if (state.edit) return cancelEdit();
+  if (state.edit) return;
   const g = state.game;
   const t = g.turns.pop(); if (!t) return;
   g.current = t.p;
   if (t.nr) g.newRound = true; else delete g.newRound; // undoing a round start keeps it pending
-  state.expr = ''; state.quickTail = 0;
+  state.expr = '';
   saveGame(); renderGame();
   toast(`Removed ${fmt(t.v)} from ${g.players[t.p]}`);
 }
@@ -485,7 +490,7 @@ $('#keypad').addEventListener('click', (e) => {
   const b = e.target.closest('[data-key]'); if (b) press(b.dataset.key);
 });
 $('#quick-row').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-quick]'); if (b) addQuick(gameQuick(state.game)[+b.dataset.quick].value);
+  const b = e.target.closest('[data-quick]'); if (b) addQuick(gameQuick(state.game)[+b.dataset.quick]);
 });
 document.addEventListener('keydown', (e) => {
   if (state.screen !== 'game' || !$('#sheet').hidden || e.metaKey || e.ctrlKey) return;
@@ -527,7 +532,7 @@ function openPlayerSheet(p) {
         state.edit = null;
         g.current = p;
         if (g.turns.length) g.newRound = true; else g.start = p;
-        state.expr = ''; state.quickTail = 0; saveGame(); renderGame(); closeSheet();
+        state.expr = ''; saveGame(); renderGame(); closeSheet();
         if (g.turns.length) toast(`Round ${roundOf(g)} starts with ${g.players[p]}`);
       }
       if (b.dataset.act === 'close') closeSheet();
@@ -538,7 +543,7 @@ function openPlayerSheet(p) {
 // ----- score sheet view: tap a name to change turn, tap a cell to edit it -----
 function setView(v) {
   state.view = v; save('sk.view', v);
-  state.edit = null; state.expr = ''; state.quickTail = 0;
+  state.edit = null; state.expr = '';
   renderGame();
 }
 function renderGameSheet(g) {
@@ -558,10 +563,10 @@ $('#game-sheet').addEventListener('click', (e) => {
   if (td) startEdit(+td.dataset.r, +td.dataset.tp);
 });
 
-// turn a stored pretty expression ("25 + 12 − 5") back into keypad input ("25+12-5")
-function rawExpr(turn) {
-  if (!turn.e) return String(turn.v);
-  return turn.e.replace(/ /g, '').replace(/−/g, '-');
+// put a stored turn back into the input: the sum as typed if stored, else the sum shown
+// (turns from older versions) or just the score
+function loadTurn(turn) {
+  state.expr = turn.m ?? (turn.e ? turn.e.replace(/ /g, '').replace(/−/g, '-') : String(turn.v));
 }
 function startEdit(r, p) {
   const g = state.game;
@@ -571,26 +576,25 @@ function startEdit(r, p) {
   if (!row || (!row.cells[p] && isNext)) { if (state.edit) cancelEdit(); return; } // that's just the next turn
   if (row.cells[p]) {
     state.edit = { i: row.idx[p], p, r };
-    state.expr = rawExpr(row.cells[p]);
+    loadTurn(row.cells[p]);
   } else {
     state.edit = { at: row.last + 1, p, r }; // a missed turn: add it at the end of that round
     state.expr = '';
   }
-  state.quickTail = 0;
   renderGame();
 }
 function saveEdit() {
   const g = state.game, ed = state.edit;
-  const v = evalExpr(state.expr);
-  const e = terms(state.expr).length > 1 ? prettyExpr(state.expr) : '';
-  if (ed.i !== undefined) Object.assign(g.turns[ed.i], { v, e });
-  else g.turns.splice(ed.at, 0, { p: ed.p, v, e });
-  state.edit = null; state.expr = ''; state.quickTail = 0;
+  const parts = turnParts();
+  const v = parts.v;
+  if (ed.i !== undefined) withParts(g.turns[ed.i], parts);
+  else g.turns.splice(ed.at, 0, withParts({ p: ed.p }, parts));
+  state.edit = null; state.expr = '';
   saveGame(); renderGame();
   toast(`${g.players[ed.p]} · round ${ed.r + 1}: ${fmt(v)}`);
 }
 function cancelEdit() {
-  state.edit = null; state.expr = ''; state.quickTail = 0;
+  state.edit = null; state.expr = '';
   renderGame();
 }
 
@@ -602,7 +606,6 @@ function openMenu() {
       <button class="btn primary" data-act="end">End game &amp; save result…</button>
       <button class="btn" data-act="view">${state.view === 'sheet' ? 'Show simple view' : 'Show score sheet'}</button>
       <button class="btn" data-act="setup">Back to start screen <span class="muted small">(game stays saved)</span></button>
-      <button class="btn" data-act="history">History</button>
       <button class="btn danger" data-act="abandon">Discard this game</button>
       <button class="btn ghost sheet-close" data-act="close">Close</button>
     </div>`, (root) => {
@@ -611,7 +614,6 @@ function openMenu() {
       if (a === 'end') openEndSheet();
       if (a === 'view') { closeSheet(); setView(state.view === 'sheet' ? 'simple' : 'sheet'); }
       if (a === 'setup') { closeSheet(); show('setup'); }
-      if (a === 'history') { closeSheet(); show('history'); }
       if (a === 'abandon' && confirm('Discard this game? Scores will not be saved to history.')) {
         state.game = null; saveGame(); closeSheet(); show('setup');
       }
@@ -688,13 +690,15 @@ function tableHtml(g, { live = false, edit = null } = {}) {
     body += `<tr><th>${r + 1}</th>` + g.players.map((_, i) => {
       const cell = row.cells[i];
       const editing = edit && edit.r === r && edit.p === i;
-      const cls = (row.start === i ? 'start ' : '') + (editing ? 'editing' : !edit && r === nextRow && i === g.current ? 'next' : '');
+      // 'next' isn't styled; it marks where to scroll to
+      const cls = (editing ? 'editing' : !edit && r === nextRow && i === g.current ? 'next' : '');
       const at = live ? ` data-r="${r}" data-tp="${i}"` : '';
-      if (!cell) return `<td class="${cls}"${at}></td>`;
+      // empty cells get the same two lines as filled ones, so rows don't change height
+      if (!cell) return `<td class="${cls}"${at}><span class="tt">&nbsp;</span><span class="tp">&nbsp;</span></td>`;
       run[i] += cell.v;
       const hit = g.target && run[i] >= g.target && run[i] - cell.v < g.target;
       // running total first, like a paper score sheet; the round's points small below
-      return `<td class="${cls}"${at}><span class="tt ${hit ? 'hit' : ''}">${hit ? '🏁 ' : ''}${num(run[i])}</span>` +
+      return `<td class="${cls}"${at}>${hit ? '<span class="flag">🏁</span>' : ''}<span class="tt ${hit ? 'hit' : ''}">${num(run[i])}</span>` +
         `<span class="tp">${fmt(cell.v)}</span></td>`;
     }).join('') + '</tr>';
   });
@@ -702,9 +706,9 @@ function tableHtml(g, { live = false, edit = null } = {}) {
 
   return `
     <thead><tr><th></th>${g.players.map((p, i) =>
-      `<th class="${live && i === g.current && !edit ? 'cur' : ''}"${live ? ` data-name="${i}"` : ''}>${esc(p)}</th>`).join('')}</tr></thead>
-    <tbody>${body}</tbody>
-    <tfoot><tr><th>Σ</th>${t.map((x, i) => `<td class="${lead.includes(i) ? 'lead' : ''}">${num(x)}</td>`).join('')}</tr></tfoot>`;
+      `<th class="${live && i === g.current && !edit ? 'cur' : ''}"${live ? ` data-name="${i}"` : ''}>` +
+      `<span class="hn ${lead.includes(i) ? 'lead' : ''}">${esc(p)}</span><span class="ht">${num(t[i])}</span></th>`).join('')}</tr></thead>
+    <tbody>${body}</tbody>`;
 }
 
 // read-only table screen for a finished game (results screen, History)
@@ -713,7 +717,7 @@ function openTable(rec) {
   $('#table-title').textContent = gameName(rec);
   $('#score-table').style.setProperty('--cols', rec.players.length);
   $('#score-table').innerHTML = tableHtml(rec);
-  $('#table-note').textContent = `${rec.finished ? dateStr(rec.finished) + ' · ' : ''}• marks who started each round`;
+  $('#table-note').textContent = rec.finished ? dateStr(rec.finished) : '';
   show('table');
   $('#table-scroll').scrollTop = 0;
 }
@@ -849,7 +853,6 @@ document.addEventListener('click', (e) => {
     case 'show-history': show('history'); break;
     case 'history-back': show(state.historyFrom === 'game' && state.game ? 'game' : 'setup'); break;
     case 'table-back': show(state.tableFrom || 'setup'); break;
-    case 'edit-cancel': cancelEdit(); break;
     case 'results-table': openTable(state.lastRecord); break;
   }
 });
