@@ -354,3 +354,14 @@ input:focus { outline: 2px solid var(--accent-line); outline-offset: -1px; }
   display: flex; gap: 12px; align-items: center; white-space: nowrap;
 }
 .toast button { background: none; border: 0; color: var(--accent); font-weight: 700; filter: brightness(1.4); }
+
+/* ---------- landscape on phones ---------- */
+.rotate-note { display: none; }
+@media (orientation: landscape) and (max-height: 500px) {
+  .rotate-note {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+    position: fixed; inset: 0; z-index: 100; background: var(--bg);
+    font-size: 18px; font-weight: 600; color: var(--muted);
+  }
+  .rotate-icon { font-size: 44px; transform: rotate(-90deg); }
+}
