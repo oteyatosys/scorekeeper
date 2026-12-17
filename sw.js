@@ -1,7 +1,7 @@
 // Offline support: the app is served from the phone's cache, so it opens instantly and
 // works without a connection. Bump VERSION when you change files: phones then download
 // the new version in the background and the app reloads itself into it.
-const VERSION = 'v26';
+const VERSION = 'v27';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
