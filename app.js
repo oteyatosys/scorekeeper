@@ -874,7 +874,24 @@ document.addEventListener('visibilitychange', () => {
    Offline support
    ========================================================= */
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  const hadVersion = !!navigator.serviceWorker.controller; // false on the very first visit
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+    // the app is often resumed rather than restarted, so check for updates then too
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') reg.update().catch(() => {});
+    });
+  }).catch(() => {});
+
+  // A new version has taken over: reload into it. If the user is busy (typing a score,
+  // a sheet open), offer the reload instead of losing what they were doing.
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadVersion || reloading) return;
+    const busy = state.expr || state.edit || !$('#sheet').hidden || document.activeElement?.matches('input');
+    const reload = () => { reloading = true; location.reload(); };
+    if (busy) toast('A new version is ready', 'Reload', reload);
+    else reload();
+  });
 }
 
 // ---------- boot ----------
