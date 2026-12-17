@@ -19,7 +19,7 @@ const DEFAULT_PRESETS = [
 const BLANK_SETTINGS = { name: null, low: false, target: null, quick: [] };
 
 // ---------- storage ----------
-const KEY = { setup: 'sk.setup', presets: 'sk.presets', game: 'sk.game', history: 'sk.history' };
+const KEY = { setup: 'sk.setup', presets: 'sk.presets', game: 'sk.game', history: 'sk.history', view: 'sk.view' };
 function load(key, fallback) {
   try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; } catch { return fallback; }
 }
@@ -28,41 +28,16 @@ function save(key, value) {
   else localStorage.setItem(key, JSON.stringify(value));
 }
 
-// Build presets from the older per-game-type storage (quick buttons and rules), once.
-function migratePresets() {
-  const oldQuick = load('sk.quick', null), oldRules = load('sk.rules', null);
-  const ps = structuredClone(DEFAULT_PRESETS);
-  const tri = ps[0];
-  // Triomino buttons saved before the v3 defaults are outdated, so skip them
-  if (oldQuick?.triomino && load('sk.quick.v3', false)) tri.quick = oldQuick.triomino;
-  if (oldRules?.triomino) { tri.low = !!oldRules.triomino.low; tri.target = oldRules.triomino.target ?? null; }
-  if (oldQuick?.general?.length || oldRules?.general?.target || oldRules?.general?.low) {
-    ps.push({ id: 'general', name: 'General', low: !!oldRules?.general?.low, target: oldRules?.general?.target ?? null, quick: oldQuick?.general ?? [] });
-  }
-  for (const k of ['sk.quick', 'sk.rules', 'sk.quick.v3', 'sk.recent']) localStorage.removeItem(k);
-  save(KEY.presets, ps);
-  return ps;
-}
-
 const state = {
-  setup: load(KEY.setup, { players: [] }),
-  presets: load(KEY.presets, null) ?? migratePresets(),
-  game: load(KEY.game, null),
-  history: load(KEY.history, []),
-  expr: '',
-  view: load('sk.view', 'simple'), // game screen: 'simple' scoreboard or 'sheet' (score sheet)
+  setup: load(KEY.setup, { players: [], settings: structuredClone(BLANK_SETTINGS) }), // players and settings for the next game
+  presets: load(KEY.presets, structuredClone(DEFAULT_PRESETS)),
+  game: load(KEY.game, null), // the game in progress
+  history: load(KEY.history, []), // finished games, newest first
+  expr: '', // the score being entered, e.g. "3+4+5"
+  view: load(KEY.view, 'simple'), // game screen: 'simple' scoreboard or 'sheet' (score sheet)
   edit: null, // score sheet: the cell being edited, { i, p, r } or { at, p, r } for an empty cell
   screen: 'setup',
-  prevScreen: 'setup',
 };
-// The settings for the next game live in setup.settings. Older versions selected a
-// game type or preset instead: start from that one's settings.
-if (!state.setup.settings) {
-  const from = state.presets.find((p) => p.id === (state.setup.preset ?? state.setup.mode));
-  state.setup.settings = from ? copySettings(from) : structuredClone(BLANK_SETTINGS);
-  delete state.setup.preset; delete state.setup.mode;
-  save(KEY.setup, state.setup);
-}
 const cfg = () => state.setup.settings;
 function copySettings(p) {
   return { name: p.name ?? null, low: !!p.low, target: p.target ?? null, quick: structuredClone(p.quick ?? []) };
@@ -95,10 +70,6 @@ function leaders(t, low) {
 function reachedTarget(game, t) {
   return game.target ? t.map((x, i) => (x >= game.target ? i : -1)).filter((i) => i >= 0) : [];
 }
-// quick buttons of a game; games started before presets existed use the preset's
-function gameQuick(g) {
-  return g.quick ?? state.presets.find((p) => p.id === g.mode)?.quick ?? [];
-}
 // Rounds (table rows): a round is one pass around the table, starting from whoever
 // starts it. A turn begins a new round when it is marked as a round start (nr, set by
 // "Start next round with X"), or when that player already scored in the current round.
@@ -106,7 +77,7 @@ function layoutRounds(log, n) {
   const rows = [];
   log.forEach((t, i) => {
     let row = rows[rows.length - 1];
-    if (!row || t.nr || row.cells[t.p]) { row = { cells: Array(n), idx: Array(n), start: t.p, last: i }; rows.push(row); }
+    if (!row || t.nr || row.cells[t.p]) { row = { cells: Array(n), idx: Array(n), last: i }; rows.push(row); }
     row.cells[t.p] = t; row.idx[t.p] = i; row.last = i;
   });
   return rows;
@@ -135,11 +106,9 @@ function toast(msg, actionLabel, action) {
 
 // ---------- screens ----------
 function show(screen) {
-  if (screen !== state.screen) state.prevScreen = state.screen;
   if (screen !== 'game' && state.edit) { state.edit = null; state.expr = ''; }
-  // remember where History and the table were opened from, for their Back buttons
-  if (screen === 'history' && state.prevScreen !== 'table') state.historyFrom = state.prevScreen;
-  if (screen === 'table' && state.prevScreen !== 'table') state.tableFrom = state.prevScreen;
+  // the table opens from the results screen or History; Back returns there
+  if (screen === 'table' && state.screen !== 'table') state.tableFrom = state.screen;
   state.screen = screen;
   for (const s of ['setup', 'game', 'results', 'history', 'table']) $('#screen-' + s).hidden = s !== screen;
   if (screen === 'setup') renderSetup();
@@ -158,10 +127,7 @@ function openSheet(html, bind) {
   $('#sheet-backdrop').hidden = false;
   if (bind) bind($('#sheet-body'));
 }
-function closeSheet() {
-  $('#sheet').hidden = true; $('#sheet-backdrop').hidden = true;
-  if (state.screen === 'table' && state.game) openTable(state.game); // show edits made in the sheet
-}
+function closeSheet() { $('#sheet').hidden = true; $('#sheet-backdrop').hidden = true; }
 $('#sheet-backdrop').addEventListener('click', closeSheet);
 
 /* =========================================================
@@ -379,7 +345,7 @@ function renderGame() {
   $('#ok-btn').classList.toggle('half', !!ed);
   $('#cur-name').textContent = ed ? `${g.players[ed.p]} · round ${ed.r + 1}` : g.players[g.current];
 
-  $('#quick-row').innerHTML = gameQuick(g).map((q, i) =>
+  $('#quick-row').innerHTML = g.quick.map((q, i) =>
     `<button data-quick="${i}" class="${q.value < 0 ? 'neg' : ''}">${esc(q.label)}<span class="qv">${fmt(q.value)}</span></button>`).join('');
 
   renderEntry();
@@ -452,7 +418,6 @@ function turnParts() {
 function withParts(turn, parts) {
   Object.assign(turn, parts);
   if (turn.m === undefined) delete turn.m;
-  delete turn.x;
   return turn;
 }
 
@@ -490,7 +455,7 @@ $('#keypad').addEventListener('click', (e) => {
   const b = e.target.closest('[data-key]'); if (b) press(b.dataset.key);
 });
 $('#quick-row').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-quick]'); if (b) addQuick(gameQuick(state.game)[+b.dataset.quick]);
+  const b = e.target.closest('[data-quick]'); if (b) addQuick(state.game.quick[+b.dataset.quick]);
 });
 document.addEventListener('keydown', (e) => {
   if (state.screen !== 'game' || !$('#sheet').hidden || e.metaKey || e.ctrlKey) return;
@@ -542,7 +507,7 @@ function openPlayerSheet(p) {
 
 // ----- score sheet view: tap a name to change turn, tap a cell to edit it -----
 function setView(v) {
-  state.view = v; save('sk.view', v);
+  state.view = v; save(KEY.view, v);
   state.edit = null; state.expr = '';
   renderGame();
 }
@@ -670,7 +635,7 @@ function openEndSheet() {
    SCORE TABLE — players as columns, rounds as rows
    ========================================================= */
 // g: a game in progress or a history record (turns are in g.turns or g.log).
-// live: the game being played (outline the next cell, allow taps); edit: cell being edited
+// live: the game being played (highlight whose turn it is, allow taps); edit: cell being edited
 function tableHtml(g, { live = false, edit = null } = {}) {
   const log = Array.isArray(g.turns) ? g.turns : g.log || [];
   const n = g.players.length;
@@ -679,10 +644,10 @@ function tableHtml(g, { live = false, edit = null } = {}) {
   const t = g.players.map((_, i) => log.reduce((s, x) => s + (x.p === i ? x.v : 0), 0) + (adj ? adj[i] : 0));
   const lead = log.length ? leaders(t, g.low) : [];
 
-  // in a game, outline the cell the next score goes into (maybe in a new row)
+  // in a game, show the row the next score goes into, even if that round hasn't started
   let nextRow = -1;
-  if (live) { nextRow = roundOf(g) - 1; if (nextRow === rows.length) rows.push({ cells: Array(n), start: g.current }); }
-  if (!rows.length) rows.push({ cells: Array(n), start: -1 });
+  if (live) { nextRow = roundOf(g) - 1; if (nextRow === rows.length) rows.push({ cells: Array(n) }); }
+  if (!rows.length) rows.push({ cells: Array(n) });
 
   const run = g.players.map(() => 0);
   let body = '';
@@ -728,12 +693,11 @@ function finishGame(adjust) {
   g.finished = Date.now();
   const t = totals(g);
   const record = {
-    id: g.id, name: g.name ?? null, mode: g.mode, started: g.started, finished: g.finished,
+    id: g.id, name: g.name ?? null, started: g.started, finished: g.finished,
     players: g.players, totals: t, turns: g.turns.length, target: g.target ?? null, low: !!g.low,
     log: g.turns.map(({ p, v, nr }) => (nr ? { p, v, nr } : { p, v })), adjust: g.adjust, // for the score table
   };
   state.history.unshift(record);
-  state.lastRecord = record;
   save(KEY.history, state.history);
   state.lastFinished = g;
   state.game = null; saveGame();
@@ -846,14 +810,14 @@ document.addEventListener('click', (e) => {
     case 'rematch': {
       const last = state.lastFinished;
       // next game starts with the next player in the order
-      newGame(last.players, { ...last, name: last.name ?? gameName(last), quick: gameQuick(last) }, (last.start ?? 0) + 1);
+      newGame(last.players, last, (last.start ?? 0) + 1);
       break;
     }
     case 'to-setup': show('setup'); break;
     case 'show-history': show('history'); break;
-    case 'history-back': show(state.historyFrom === 'game' && state.game ? 'game' : 'setup'); break;
+    case 'history-back': show('setup'); break;
     case 'table-back': show(state.tableFrom || 'setup'); break;
-    case 'results-table': openTable(state.lastRecord); break;
+    case 'results-table': openTable(state.lastFinished); break;
   }
 });
 
