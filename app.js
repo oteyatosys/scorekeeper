@@ -51,6 +51,8 @@ const state = {
   history: load(KEY.history, []),
   expr: '',
   quickTail: 0, // how many terms at the end of expr came from quick buttons
+  view: load('sk.view', 'simple'), // game screen: 'simple' scoreboard or 'sheet' (score sheet)
+  edit: null, // score sheet: the cell being edited, { i, p, r } or { at, p, r } for an empty cell
   screen: 'setup',
   prevScreen: 'setup',
 };
@@ -103,11 +105,11 @@ function gameQuick(g) {
 // "Start next round with X"), or when that player already scored in the current round.
 function layoutRounds(log, n) {
   const rows = [];
-  for (const t of log) {
+  log.forEach((t, i) => {
     let row = rows[rows.length - 1];
-    if (!row || t.nr || row.cells[t.p]) { row = { cells: Array(n), start: t.p }; rows.push(row); }
-    row.cells[t.p] = t;
-  }
+    if (!row || t.nr || row.cells[t.p]) { row = { cells: Array(n), idx: Array(n), start: t.p, last: i }; rows.push(row); }
+    row.cells[t.p] = t; row.idx[t.p] = i; row.last = i;
+  });
   return rows;
 }
 // the round the next turn belongs to
@@ -135,6 +137,7 @@ function toast(msg, actionLabel, action) {
 // ---------- screens ----------
 function show(screen) {
   if (screen !== state.screen) state.prevScreen = state.screen;
+  if (screen !== 'game' && state.edit) { state.edit = null; state.expr = ''; }
   // remember where History and the table were opened from, for their Back buttons
   if (screen === 'history' && state.prevScreen !== 'table') state.historyFrom = state.prevScreen;
   if (screen === 'table' && state.prevScreen !== 'table') state.tableFrom = state.prevScreen;
@@ -355,7 +358,11 @@ function renderGame() {
   }
   $('#undo-btn').disabled = !anyScore;
 
-  $('#scoreboard').innerHTML = g.players.map((p, i) => {
+  const sheet = state.view === 'sheet';
+  $('#scoreboard').hidden = sheet;
+  $('#game-sheet').hidden = !sheet;
+  if (sheet) renderGameSheet(g);
+  else $('#scoreboard').innerHTML = g.players.map((p, i) => {
     const last = lastScore(g, i);
     return `<li class="${i === g.current ? 'current' : ''} ${reached.includes(i) ? 'reached' : ''}" data-player="${i}">
       <span class="sb-name ${anyScore && lead.includes(i) ? 'lead' : ''}">${esc(p)}</span>
@@ -364,12 +371,21 @@ function renderGame() {
     </li>`;
   }).join('');
   const cur = $('#scoreboard .current');
-  if (cur) cur.scrollIntoView({ block: 'nearest' });
+  if (cur && !sheet) cur.scrollIntoView({ block: 'nearest' });
 
-  $('#cur-name').textContent = g.players[g.current];
-  $('#cur-total').textContent = `total ${num(t[g.current])}`;
-  const next = g.players[(g.current + 1) % g.players.length];
-  $('#ok-btn').innerHTML = g.players.length > 1 ? `✓ <small>→ ${esc(next)}</small>` : '✓';
+  const ed = state.edit;
+  $('.entry').classList.toggle('editing', !!ed);
+  $('#edit-cancel').hidden = !ed;
+  $('#cur-total').hidden = !!ed;
+  if (ed) {
+    $('#cur-name').textContent = `${g.players[ed.p]} · round ${ed.r + 1}`;
+    $('#ok-btn').innerHTML = '✓ Save';
+  } else {
+    $('#cur-name').textContent = g.players[g.current];
+    $('#cur-total').textContent = `total ${num(t[g.current])}`;
+    const next = g.players[(g.current + 1) % g.players.length];
+    $('#ok-btn').innerHTML = g.players.length > 1 ? `✓ <small>→ ${esc(next)}</small>` : '✓';
+  }
 
   $('#quick-row').innerHTML = gameQuick(g).map((q, i) =>
     `<button data-quick="${i}" class="${q.value < 0 ? 'neg' : ''}">${esc(q.label)}<span class="qv">${fmt(q.value)}</span></button>`).join('');
@@ -434,6 +450,7 @@ function addQuick(v) {
 }
 
 function commit() {
+  if (state.edit) return saveEdit();
   const g = state.game;
   const e = state.expr;
   const v = evalExpr(e);
@@ -454,6 +471,7 @@ function commit() {
 }
 
 function undo() {
+  if (state.edit) return cancelEdit();
   const g = state.game;
   const t = g.turns.pop(); if (!t) return;
   g.current = t.p;
@@ -484,17 +502,19 @@ $('#scoreboard').addEventListener('click', (e) => {
 function openPlayerSheet(p) {
   const g = state.game;
   const t = totals(g);
-  const rows = g.turns.map((turn, idx) => ({ turn, idx })).filter((x) => x.turn.p === p);
-  let n = 0;
-  openSheet(`
-    <h2>${esc(g.players[p])} · ${num(t[p])}</h2>
-    ${rows.length ? `<ul class="turns">${rows.map(({ turn, idx }) => `
+  const mine = g.turns.filter((turn) => turn.p === p);
+  // the simple view has no other way to see a player's turns; the score sheet shows them
+  const list = state.view === 'sheet' ? '' : mine.length ? `<ul class="turns">${mine.map((turn, k) => `
       <li>
-        <span class="t-no">Turn ${++n}</span>
+        <span class="t-no">Turn ${k + 1}</span>
         <span class="t-expr">${esc(turn.e)}</span>
         <span class="t-val ${turn.v < 0 ? 'neg' : ''}">${fmt(turn.v)}</span>
-        <button data-del="${idx}">Delete</button>
-      </li>`).reverse().join('')}</ul>` : '<p class="muted">No scores yet.</p>'}
+      </li>`).reverse().join('')}</ul>
+      <p class="muted small">To correct a score, open the score sheet from the Menu and tap the cell.</p>`
+    : '<p class="muted">No scores yet.</p>';
+  openSheet(`
+    <h2>${esc(g.players[p])} · ${num(t[p])}</h2>
+    ${list}
     <div class="menu">
       ${g.turns.length
         ? `<button class="btn" data-act="jump">Start next round with ${esc(g.players[p])}</button>`
@@ -503,18 +523,8 @@ function openPlayerSheet(p) {
     </div>`, (root) => {
     root.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
-      if (b.dataset.del) {
-        const idx = +b.dataset.del;
-        const removed = g.turns.splice(idx, 1)[0];
-        const heir = removed.nr && g.turns[idx] && !g.turns[idx].nr ? g.turns[idx] : null;
-        if (heir) heir.nr = true;
-        saveGame(); renderGame(); openPlayerSheet(p);
-        toast(`Deleted ${fmt(removed.v)}`, 'Undo', () => {
-          if (heir) delete heir.nr;
-          g.turns.splice(idx, 0, removed); saveGame(); renderGame();
-        });
-      }
       if (b.dataset.act === 'jump') {
+        state.edit = null;
         g.current = p;
         if (g.turns.length) g.newRound = true; else g.start = p;
         state.expr = ''; state.quickTail = 0; saveGame(); renderGame(); closeSheet();
@@ -525,13 +535,72 @@ function openPlayerSheet(p) {
   });
 }
 
+// ----- score sheet view: tap a name to change turn, tap a cell to edit it -----
+function setView(v) {
+  state.view = v; save('sk.view', v);
+  state.edit = null; state.expr = ''; state.quickTail = 0;
+  renderGame();
+}
+function renderGameSheet(g) {
+  const box = $('#game-sheet');
+  const keep = box.scrollTop;
+  box.innerHTML = `<table class="score-table" style="--cols:${g.players.length}">${tableHtml(g, { live: true, edit: state.edit })}</table>`;
+  // keep the cell being edited, or the next one, in view
+  const target = box.querySelector('td.editing') || box.querySelector('td.next');
+  box.scrollTop = keep;
+  if (target) target.scrollIntoView({ block: 'nearest' });
+  else box.scrollTop = box.scrollHeight;
+}
+$('#game-sheet').addEventListener('click', (e) => {
+  const th = e.target.closest('[data-name]');
+  if (th) return openPlayerSheet(+th.dataset.name);
+  const td = e.target.closest('td[data-r]');
+  if (td) startEdit(+td.dataset.r, +td.dataset.tp);
+});
+
+// turn a stored pretty expression ("25 + 12 − 5") back into keypad input ("25+12-5")
+function rawExpr(turn) {
+  if (!turn.e) return String(turn.v);
+  return turn.e.replace(/ /g, '').replace(/−/g, '-');
+}
+function startEdit(r, p) {
+  const g = state.game;
+  const rows = layoutRounds(g.turns, g.players.length);
+  const row = rows[r];
+  const isNext = r === roundOf(g) - 1 && p === g.current;
+  if (!row || (!row.cells[p] && isNext)) { if (state.edit) cancelEdit(); return; } // that's just the next turn
+  if (row.cells[p]) {
+    state.edit = { i: row.idx[p], p, r };
+    state.expr = rawExpr(row.cells[p]);
+  } else {
+    state.edit = { at: row.last + 1, p, r }; // a missed turn: add it at the end of that round
+    state.expr = '';
+  }
+  state.quickTail = 0;
+  renderGame();
+}
+function saveEdit() {
+  const g = state.game, ed = state.edit;
+  const v = evalExpr(state.expr);
+  const e = terms(state.expr).length > 1 ? prettyExpr(state.expr) : '';
+  if (ed.i !== undefined) Object.assign(g.turns[ed.i], { v, e });
+  else g.turns.splice(ed.at, 0, { p: ed.p, v, e });
+  state.edit = null; state.expr = ''; state.quickTail = 0;
+  saveGame(); renderGame();
+  toast(`${g.players[ed.p]} · round ${ed.r + 1}: ${fmt(v)}`);
+}
+function cancelEdit() {
+  state.edit = null; state.expr = ''; state.quickTail = 0;
+  renderGame();
+}
+
 // ----- game menu -----
 function openMenu() {
   openSheet(`
     <h2>Game</h2>
     <div class="menu">
       <button class="btn primary" data-act="end">End game &amp; save result…</button>
-      <button class="btn" data-act="table">Score table</button>
+      <button class="btn" data-act="view">${state.view === 'sheet' ? 'Show simple view' : 'Show score sheet'}</button>
       <button class="btn" data-act="setup">Back to start screen <span class="muted small">(game stays saved)</span></button>
       <button class="btn" data-act="history">History</button>
       <button class="btn danger" data-act="abandon">Discard this game</button>
@@ -540,7 +609,7 @@ function openMenu() {
     root.addEventListener('click', (e) => {
       const a = e.target.closest('[data-act]')?.dataset.act;
       if (a === 'end') openEndSheet();
-      if (a === 'table') { closeSheet(); openTable(state.game); }
+      if (a === 'view') { closeSheet(); setView(state.view === 'sheet' ? 'simple' : 'sheet'); }
       if (a === 'setup') { closeSheet(); show('setup'); }
       if (a === 'history') { closeSheet(); show('history'); }
       if (a === 'abandon' && confirm('Discard this game? Scores will not be saved to history.')) {
@@ -598,11 +667,10 @@ function openEndSheet() {
 /* =========================================================
    SCORE TABLE — players as columns, rounds as rows
    ========================================================= */
-// g: a game in progress or a history record (turns are in g.turns or g.log)
-function openTable(g) {
-  if (!g) return;
+// g: a game in progress or a history record (turns are in g.turns or g.log).
+// live: the game being played (outline the next cell, allow taps); edit: cell being edited
+function tableHtml(g, { live = false, edit = null } = {}) {
   const log = Array.isArray(g.turns) ? g.turns : g.log || [];
-  const live = g === state.game;
   const n = g.players.length;
   const rows = layoutRounds(log, n);
   const adj = g.adjust && g.adjust.some((a) => a) ? g.adjust : null;
@@ -619,30 +687,35 @@ function openTable(g) {
   rows.forEach((row, r) => {
     body += `<tr><th>${r + 1}</th>` + g.players.map((_, i) => {
       const cell = row.cells[i];
-      const cls = (row.start === i ? 'start ' : '') + (r === nextRow && i === g.current ? 'next' : '');
-      if (!cell) return `<td class="${cls}" data-tp="${i}"></td>`;
+      const editing = edit && edit.r === r && edit.p === i;
+      const cls = (row.start === i ? 'start ' : '') + (editing ? 'editing' : !edit && r === nextRow && i === g.current ? 'next' : '');
+      const at = live ? ` data-r="${r}" data-tp="${i}"` : '';
+      if (!cell) return `<td class="${cls}"${at}></td>`;
       run[i] += cell.v;
       const hit = g.target && run[i] >= g.target && run[i] - cell.v < g.target;
-      return `<td class="${cls}" data-tp="${i}"><span class="tv ${cell.v < 0 ? 'neg' : ''}">${fmt(cell.v)}</span>` +
-        `<span class="tr ${hit ? 'hit' : ''}">${num(run[i])}${hit ? ' 🏁' : ''}</span></td>`;
+      // running total first, like a paper score sheet; the round's points small below
+      return `<td class="${cls}"${at}><span class="tt ${hit ? 'hit' : ''}">${hit ? '🏁 ' : ''}${num(run[i])}</span>` +
+        `<span class="tp">${fmt(cell.v)}</span></td>`;
     }).join('') + '</tr>';
   });
-  if (adj) body += `<tr class="adj"><th>Adj.</th>${adj.map((a, i) => `<td data-tp="${i}">${a ? `<span class="tv ${a < 0 ? 'neg' : ''}">${fmt(a)}</span>` : ''}</td>`).join('')}</tr>`;
+  if (adj) body += `<tr class="adj"><th>Adj.</th>${adj.map((a) => `<td>${a ? `<span class="tt">${fmt(a)}</span>` : ''}</td>`).join('')}</tr>`;
 
-  $('#table-title').textContent = gameName(g);
-  $('#score-table').style.setProperty('--cols', n);
-  $('#score-table').innerHTML = `
-    <thead><tr><th></th>${g.players.map((p, i) => `<th class="${live && i === g.current ? 'cur' : ''}">${esc(p)}</th>`).join('')}</tr></thead>
+  return `
+    <thead><tr><th></th>${g.players.map((p, i) =>
+      `<th class="${live && i === g.current && !edit ? 'cur' : ''}"${live ? ` data-name="${i}"` : ''}>${esc(p)}</th>`).join('')}</tr></thead>
     <tbody>${body}</tbody>
     <tfoot><tr><th>Σ</th>${t.map((x, i) => `<td class="${lead.includes(i) ? 'lead' : ''}">${num(x)}</td>`).join('')}</tr></tfoot>`;
-  $('#score-table').onclick = live ? (e) => {
-    const td = e.target.closest('[data-tp]'); if (td) openPlayerSheet(+td.dataset.tp);
-  } : null;
-  $('#table-note').textContent = live ? '• marks who started each round. Tap a column to see or delete that player’s turns.' :
-    (g.finished ? `${dateStr(g.finished)} · • marks who started each round` : '');
+}
+
+// read-only table screen for a finished game (results screen, History)
+function openTable(rec) {
+  if (!rec) return;
+  $('#table-title').textContent = gameName(rec);
+  $('#score-table').style.setProperty('--cols', rec.players.length);
+  $('#score-table').innerHTML = tableHtml(rec);
+  $('#table-note').textContent = `${rec.finished ? dateStr(rec.finished) + ' · ' : ''}• marks who started each round`;
   show('table');
-  const sc = $('#table-scroll');
-  sc.scrollTop = live ? sc.scrollHeight : 0; // in a game, start at the latest round
+  $('#table-scroll').scrollTop = 0;
 }
 
 function finishGame(adjust) {
@@ -775,8 +848,8 @@ document.addEventListener('click', (e) => {
     case 'to-setup': show('setup'); break;
     case 'show-history': show('history'); break;
     case 'history-back': show(state.historyFrom === 'game' && state.game ? 'game' : 'setup'); break;
-    case 'table-back': show(state.tableFrom === 'game' && !state.game ? 'setup' : state.tableFrom || 'setup'); break;
-    case 'game-table': openTable(state.game); break;
+    case 'table-back': show(state.tableFrom || 'setup'); break;
+    case 'edit-cancel': cancelEdit(); break;
     case 'results-table': openTable(state.lastRecord); break;
   }
 });

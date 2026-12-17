@@ -86,7 +86,7 @@
 <section id="screen-game" class="screen" hidden>
   <header class="bar">
     <button class="icon-btn" data-action="menu" aria-label="Menu">Menu</button>
-    <button class="bar-title title-btn" data-action="game-table" aria-label="Open score table"><span id="round-label">Round 1</span><span id="target-label" class="bar-sub"></span></button>
+    <div class="bar-title"><span id="round-label">Round 1</span><span id="target-label" class="bar-sub"></span></div>
     <button class="icon-btn" data-action="undo" id="undo-btn" aria-label="Undo last score">Undo</button>
   </header>
 
@@ -96,11 +96,13 @@
   </div>
 
   <ul id="scoreboard" class="scoreboard"></ul>
+  <div id="game-sheet" class="table-scroll game-sheet" hidden></div>
 
   <div class="entry">
     <div class="entry-who">
       <span id="cur-name" class="cur-name"></span>
       <span id="cur-total" class="muted"></span>
+      <button id="edit-cancel" class="icon-btn" data-action="edit-cancel" hidden>Cancel</button>
     </div>
     <div class="entry-display">
       <span id="entry-expr" class="entry-expr"></span>
