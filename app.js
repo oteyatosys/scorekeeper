@@ -837,6 +837,9 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && state.screen === 'game') wakeLock(true);
 });
 
+// after rotating the phone, iOS can leave the page scrolled; put it back
+window.addEventListener('resize', () => requestAnimationFrame(() => window.scrollTo(0, 0)));
+
 /* =========================================================
    Offline support
    ========================================================= */
