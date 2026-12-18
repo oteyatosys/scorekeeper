@@ -38,40 +38,19 @@
     <ol id="player-list" class="player-list"></ol>
     <p id="player-empty" class="muted small">Add at least one player. Use the arrows to set the playing order.</p>
 
-    <div id="recent-wrap" hidden>
-      <div class="label">Recent players <span class="muted small">(tap to add)</span></div>
+    <div id="recent-wrap" class="recent" hidden>
+      <span class="recent-label">Recent</span>
       <div id="recent-list" class="chips"></div>
     </div>
 
-    <h2 class="section-title">Settings <span id="settings-name" class="muted small"></span></h2>
-
-    <div class="label">Fill from preset</div>
-    <div class="chips" id="preset-list"></div>
-
-    <div class="rules">
-      <div class="rule-row">
-        <span>Winner</span>
-        <div class="segmented" id="winner-select">
-          <button data-low="0">Highest score</button>
-          <button data-low="1">Lowest score</button>
-        </div>
-      </div>
-      <label class="rule-row" for="target-input">
-        <span>Play to</span>
-        <input id="target-input" inputmode="numeric" placeholder="no target" maxlength="5" autocomplete="off">
-        <span class="muted">points</span>
-      </label>
-    </div>
-
-    <div class="label">Quick buttons <span class="muted small">(shown above the number pad, negative for penalties)</span></div>
-    <div id="quick-editor"></div>
-    <button class="btn small" data-action="quick-add">+ Add button</button>
-
-    <div class="row gap preset-actions">
-      <button class="btn small" data-action="settings-clear">Clear</button>
-      <button class="btn small" data-action="preset-save">Save as preset…</button>
-      <button class="btn small ghost danger" data-action="preset-delete" id="preset-delete">Delete presets…</button>
-    </div>
+    <h2 class="section-title">Game</h2>
+    <button class="card game-card" data-action="game-panel">
+      <span class="gc-text">
+        <strong id="game-card-name"></strong>
+        <span id="game-card-sum" class="muted small"></span>
+      </span>
+      <span class="gc-arrow" aria-hidden="true">›</span>
+    </button>
   </div>
 
   <footer class="footer-actions">

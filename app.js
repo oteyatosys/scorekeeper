@@ -261,16 +261,7 @@ function renderSetup() {
   $('#recent-wrap').hidden = recent.length === 0;
   $('#recent-list').innerHTML = recent.map((r) => `<button class="chip" data-recent="${esc(r)}">+ ${esc(r)}</button>`).join('');
 
-  const cur = cfg();
-  $('#preset-list').innerHTML = state.presets.map((p, i) =>
-    `<button class="chip" data-fill="${i}">${esc(p.name)}</button>`).join('');
-  $('#preset-delete').hidden = state.presets.length === 0;
-  $('#settings-name').textContent = cur.name ? `Filled from ${cur.name}` : '';
-  for (const b of $('#winner-select').children) b.classList.toggle('on', (b.dataset.low === '1') === cur.low);
-  const ti = $('#target-input');
-  if (document.activeElement !== ti) ti.value = cur.target ?? '';
-  renderQuickEditor();
-
+  renderGameCard();
   renderGameList();
 }
 
@@ -320,61 +311,126 @@ $('#recent-list').addEventListener('click', (e) => {
   const b = e.target.closest('[data-recent]'); if (b) addPlayer(b.dataset.recent);
 });
 
-$('#target-input').addEventListener('input', (e) => {
-  const n = parseInt(e.target.value.replace(/\D/g, ''), 10);
-  cfg().target = n > 0 ? n : null;
-  saveSetup();
-});
-$('#winner-select').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-low]'); if (!b) return;
-  cfg().low = b.dataset.low === '1';
-  saveSetup(); renderSetup();
-});
-
-$('#preset-list').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-fill]'); if (!b) return;
-  const p = state.presets[+b.dataset.fill];
-  state.setup.settings = copySettings(p);
-  saveSetup(); renderSetup();
-  toast(`Filled from ${p.name}`);
-});
-
-function clearSettings() {
-  state.setup.settings = structuredClone(BLANK_SETTINGS);
-  saveSetup(); renderSetup();
+/* ----- the Game card and panel: settings for the next game -----
+   The settings are filled from a preset, or Custom (no preset). Changing a field after
+   choosing a preset marks it edited, and offers to update the preset. */
+const SETTING_KEYS = ['low', 'target', 'quick'];
+const selectedPreset = () => state.presets.find((p) => p.name === cfg().name) ?? null;
+function isEdited(preset) {
+  return JSON.stringify(SETTING_KEYS.map((k) => copySettings(cfg())[k])) !==
+    JSON.stringify(SETTING_KEYS.map((k) => copySettings(preset)[k]));
 }
-function saveAsPreset() {
-  const name = (prompt('Save these settings as a preset called:', cfg().name ?? '') || '').trim().replace(/\s+/g, ' ').slice(0, 24);
-  if (!name) return;
-  const existing = state.presets.find((p) => p.name.toLowerCase() === name.toLowerCase());
-  if (existing && !confirm(`Replace the preset “${existing.name}” with these settings?`)) return;
-  const p = { id: existing?.id ?? 'p' + Date.now(), ...copySettings(cfg()), name };
-  if (existing) state.presets[state.presets.indexOf(existing)] = p; else state.presets.push(p);
-  cfg().name = name;
-  savePresets(); saveSetup(); renderSetup();
-  toast(`Saved preset ${name}`);
+function settingsSummary(st) {
+  const n = st.quick.length;
+  return `${st.low ? 'Lowest' : 'Highest'} wins · ${st.target ? 'to ' + st.target : 'no target'} · ${n} quick button${n === 1 ? '' : 's'}`;
 }
-function openDeletePresets() {
+function renderGameCard() {
+  const p = selectedPreset();
+  $('#game-card-name').textContent = p ? p.name + (isEdited(p) ? ' (edited)' : '') : 'Custom';
+  $('#game-card-sum').textContent = settingsSummary(cfg());
+}
+
+function openGamePanel() {
   openSheet(`
-    <h2>Delete presets</h2>
-    ${state.presets.length ? `<ul class="turns">${state.presets.map((p, i) => `
-      <li><span class="t-expr" style="color:var(--text);font-size:16px">${esc(p.name)}</span>
-      <button data-pdel="${i}">Delete</button></li>`).join('')}</ul>` : '<p class="muted">No presets.</p>'}
-    <div class="menu"><button class="btn ghost" data-act="close">Close</button></div>`, (root) => {
+    <h2>Game</h2>
+    <div class="chips gp-presets"></div>
+    ${settingsFieldsHtml(cfg())}
+    <div class="row gap gp-links"></div>
+    <div class="menu"><button class="btn ghost sheet-close" data-act="close">Done</button></div>`, (root) => {
+    // chips and links change as fields are edited; the fields keep focus
+    const header = () => {
+      const p = selectedPreset();
+      root.querySelector('.gp-presets').innerHTML = state.presets.map((x, i) =>
+        `<button class="chip ${x === p ? 'on' : ''}" data-fill="${i}">${esc(x.name)}${x === p && isEdited(x) ? ' (edited)' : ''}</button>`).join('') +
+        `<button class="chip ${p ? '' : 'on'}" data-custom>Custom</button>`;
+      root.querySelector('.gp-links').innerHTML = !p
+        ? '<button class="btn small" data-act="psave">Save as preset…</button>'
+        : isEdited(p)
+          ? `<button class="btn small" data-act="pupdate">Update ${esc(p.name)}</button><button class="btn small" data-act="psave">Save as new preset…</button>`
+          : `<button class="btn small ghost danger" data-act="pdel">Delete ${esc(p.name)}</button>`;
+    };
+    header();
+    bindSettingsFields(root, cfg(), () => { saveSetup(); renderGameCard(); header(); });
     root.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
-      if (b.dataset.pdel !== undefined) {
-        const p = state.presets[+b.dataset.pdel];
-        if (!confirm(`Delete the preset “${p.name}”?`)) return;
-        state.presets.splice(+b.dataset.pdel, 1);
-        savePresets(); renderSetup(); openDeletePresets();
+      if (b.dataset.fill !== undefined) { state.setup.settings = copySettings(state.presets[+b.dataset.fill]); saveSetup(); renderGameCard(); openGamePanel(); }
+      if (b.dataset.custom !== undefined && selectedPreset()) { state.setup.settings = structuredClone(BLANK_SETTINGS); saveSetup(); renderGameCard(); openGamePanel(); }
+      const a = b.dataset.act;
+      if (a === 'psave') { if (saveAsPreset()) header(); }
+      if (a === 'pupdate') {
+        const p = selectedPreset();
+        Object.assign(p, copySettings(cfg()), { name: p.name });
+        savePresets(); renderGameCard(); header(); toast(`Updated ${p.name}`);
       }
-      if (b.dataset.act === 'close') closeSheet();
+      if (a === 'pdel') {
+        const p = selectedPreset();
+        if (!confirm(`Delete the preset “${p.name}”? The settings stay filled in.`)) return;
+        state.presets.splice(state.presets.indexOf(p), 1);
+        cfg().name = null;
+        savePresets(); saveSetup(); renderGameCard(); header();
+      }
+      if (a === 'close') closeSheet();
     });
   });
 }
+// returns true if a preset was saved
+function saveAsPreset() {
+  const name = (prompt('Save these settings as a preset called:') || '').trim().replace(/\s+/g, ' ').slice(0, 24);
+  if (!name) return false;
+  const existing = state.presets.find((p) => p.name.toLowerCase() === name.toLowerCase());
+  if (existing && !confirm(`Replace the preset “${existing.name}” with these settings?`)) return false;
+  const p = { id: existing?.id ?? 'p' + Date.now(), ...copySettings(cfg()), name };
+  if (existing) state.presets[state.presets.indexOf(existing)] = p; else state.presets.push(p);
+  cfg().name = name;
+  savePresets(); saveSetup(); renderGameCard();
+  toast(`Saved preset ${name}`);
+  return true;
+}
 
-// quick-button editor: used on the start screen and in a game's settings
+/* ----- settings fields: winner, target, quick buttons. Used by the Game panel on the
+   start screen and by Game settings during a game. st: the settings object to edit. ----- */
+function settingsFieldsHtml(st) {
+  return `
+    <div class="rules">
+      <div class="rule-row">
+        <span>Winner</span>
+        <div class="segmented sf-winner">
+          <button data-low="0" class="${st.low ? '' : 'on'}">Highest score</button>
+          <button data-low="1" class="${st.low ? 'on' : ''}">Lowest score</button>
+        </div>
+      </div>
+      <label class="rule-row">
+        <span>Play to</span>
+        <input class="sf-target" value="${st.target ?? ''}" inputmode="numeric" placeholder="no target" maxlength="5" autocomplete="off">
+        <span class="muted">points</span>
+      </label>
+    </div>
+    <div class="label">Quick buttons</div>
+    <p class="muted small sf-hint">Shown above the number pad. Use a negative value for a penalty.</p>
+    <div class="sf-quick">${quickEditorHtml(st.quick)}</div>
+    <button class="btn small" data-act="qadd">+ Add button</button>`;
+}
+function bindSettingsFields(root, st, changed) {
+  root.querySelector('.sf-target').addEventListener('input', (e) => {
+    const n = parseInt(e.target.value.replace(/\D/g, ''), 10);
+    st.target = n > 0 ? n : null; changed();
+  });
+  root.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.low !== undefined) {
+      st.low = b.dataset.low === '1';
+      for (const x of root.querySelector('.sf-winner').children) x.classList.toggle('on', x === b);
+      changed();
+    }
+    if (b.dataset.act === 'qadd') {
+      st.quick.push({ label: 'Bonus', value: 10 });
+      root.querySelector('.sf-quick').innerHTML = quickEditorHtml(st.quick); changed();
+    }
+  });
+  bindQuickEditor(root.querySelector('.sf-quick'), () => st.quick, changed);
+}
+
+// quick-button editor
 function quickEditorHtml(list) {
   return list.length
     ? list.map((q, i) => `
@@ -401,8 +457,6 @@ function bindQuickEditor(box, list, changed) {
     changed();
   });
 }
-function renderQuickEditor() { $('#quick-editor').innerHTML = quickEditorHtml(cfg().quick); }
-bindQuickEditor($('#quick-editor'), () => cfg().quick, saveSetup);
 
 /* =========================================================
    GAME
@@ -742,33 +796,13 @@ function openGameSettings() {
     <div class="rename-list">${g.players.map((p, i) => `
       <input data-rn="${i}" value="${esc(p)}" maxlength="20" autocapitalize="words" autocomplete="off" aria-label="Name of player ${i + 1}">`).join('')}
     </div>
-    <div class="rules">
-      <div class="rule-row">
-        <span>Winner</span>
-        <div class="segmented" id="gs-winner">
-          <button data-low="0" class="${g.low ? '' : 'on'}">Highest score</button>
-          <button data-low="1" class="${g.low ? 'on' : ''}">Lowest score</button>
-        </div>
-      </div>
-      <label class="rule-row">
-        <span>Play to</span>
-        <input id="gs-target" value="${g.target ?? ''}" inputmode="numeric" placeholder="no target" maxlength="5" autocomplete="off">
-        <span class="muted">points</span>
-      </label>
-    </div>
-    <div class="label">Quick buttons</div>
-    <div id="gs-quick">${quickEditorHtml(g.quick)}</div>
-    <button class="btn small" data-act="qadd">+ Add button</button>
+    ${settingsFieldsHtml(g)}
     <div class="menu"><button class="btn ghost sheet-close" data-act="close">Done</button></div>`, (root) => {
     root.addEventListener('input', (e) => {
       const el = e.target;
       if (el.dataset.rn !== undefined) {
         const name = el.value.trim().replace(/\s+/g, ' ');
         if (name) { g.players[+el.dataset.rn] = name; changed(); }
-      }
-      if (el.id === 'gs-target') {
-        const n = parseInt(el.value.replace(/\D/g, ''), 10);
-        g.target = n > 0 ? n : null; changed();
       }
     });
     // a name left empty goes back to the last one typed
@@ -778,18 +812,9 @@ function openGameSettings() {
     });
     root.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
-      if (b.dataset.low !== undefined) {
-        g.low = b.dataset.low === '1';
-        for (const x of $('#gs-winner').children) x.classList.toggle('on', x === b);
-        changed();
-      }
-      if (b.dataset.act === 'qadd') {
-        g.quick.push({ label: 'Bonus', value: 10 });
-        $('#gs-quick').innerHTML = quickEditorHtml(g.quick); changed();
-      }
       if (b.dataset.act === 'close') closeSheet();
     });
-    bindQuickEditor($('#gs-quick'), () => g.quick, changed);
+    bindSettingsFields(root, g, changed);
   });
 }
 
@@ -1022,12 +1047,7 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-action]'); if (!b) return;
   switch (b.dataset.action) {
     case 'start': newGame(state.setup.players, cfg()); break;
-    case 'quick-add':
-      cfg().quick.push({ label: 'Bonus', value: 10 });
-      saveSetup(); renderQuickEditor(); break;
-    case 'settings-clear': clearSettings(); break;
-    case 'preset-save': saveAsPreset(); break;
-    case 'preset-delete': openDeletePresets(); break;
+    case 'game-panel': openGamePanel(); break;
     case 'menu': openMenu(); break;
     case 'end-game': openEndSheet(); break;
     case 'undo': undo(); break;

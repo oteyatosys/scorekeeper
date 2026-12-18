@@ -5,8 +5,8 @@ A phone-friendly score keeper for games scored turn by turn: Triomino, card game
 ## Features
 
 - **Players:** add them in playing order. Names from past games are suggested.
-- **Settings:** set whether the highest or lowest score wins, add an optional target score, and make quick buttons for common bonuses and penalties.
-- **Presets:** fill the settings in one tap. You can save your own settings as a preset. The built-in Triomino preset plays to 400, with Bridge +40, Hexagon +50, Start +10, Finish +25 and Draw −5.
+- **Game:** the Game card on the start screen sums up the settings for the next game. Tap it to choose a preset or *Custom*, and to set whether the highest or lowest score wins, an optional target score, and quick buttons for common bonuses and penalties.
+- **Presets:** fill the settings in one tap. Change a setting after choosing a preset and you can update the preset or save the settings as a new one. The built-in Triomino preset plays to 400, with Bridge +40, Hexagon +50, Start +10, Finish +25 and Draw −5.
 - **Scoring:** a big number pad. Use `+` and `−` to add up a score (`3 + 4 + 5`). A quick button types its value as a term, e.g. Draw, Draw, `12` gives `−5 − 5 + 12`. After you confirm, it's the next player's turn.
 - **Two views:** a simple scoreboard, or a score sheet with players as columns and rounds as rows, showing running totals. In the score sheet, tap a cell to correct a score or fill in a missed turn. Switch views from the menu.
 - **Rounds:** a round is one pass around the table. Tap a player and choose *Start next round with …* when a new round starts with someone else, as in Triomino after a player goes out.
