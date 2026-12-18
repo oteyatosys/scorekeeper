@@ -159,12 +159,62 @@ function openSheet(html, bind) {
   const body = old.cloneNode(false);
   old.replaceWith(body);
   body.innerHTML = html;
+  resetSheetDrag();
   $('#sheet').hidden = false;
   $('#sheet-backdrop').hidden = false;
   if (bind) bind($('#sheet-body'));
 }
-function closeSheet() { $('#sheet').hidden = true; $('#sheet-backdrop').hidden = true; }
+function closeSheet() {
+  $('#sheet').hidden = true; $('#sheet-backdrop').hidden = true;
+  resetSheetDrag();
+}
 $('#sheet-backdrop').addEventListener('click', closeSheet);
+
+// Swipe down to close, as the grip at the top suggests. A drag only starts when the sheet
+// is scrolled to the top, so scrolling a long sheet doesn't close it; taps are unaffected.
+function resetSheetDrag() {
+  for (const el of [$('#sheet'), $('#sheet-backdrop')]) el.style.transform = el.style.transition = el.style.opacity = '';
+}
+{
+  const sheet = $('#sheet'), backdrop = $('#sheet-backdrop');
+  let y0 = null, x0 = 0, dy = 0, dragging = false, lastY = 0, lastT = 0, speed = 0, timer = 0;
+  sheet.addEventListener('touchstart', (e) => {
+    clearTimeout(timer);
+    y0 = e.touches.length === 1 && sheet.scrollTop <= 0 ? e.touches[0].clientY : null;
+    x0 = e.touches[0].clientX; dy = 0; dragging = false; speed = 0;
+    lastY = y0; lastT = e.timeStamp;
+  }, { passive: true });
+  sheet.addEventListener('touchmove', (e) => {
+    if (y0 === null) return;
+    const { clientX: x, clientY: y } = e.touches[0];
+    const d = y - y0;
+    if (!dragging) {
+      // a clear downward move starts the drag; up or sideways leaves the sheet to scroll
+      if (d > 8 && d > Math.abs(x - x0)) { dragging = true; sheet.style.transition = backdrop.style.transition = 'none'; }
+      else if (Math.abs(d) > 8 || Math.abs(x - x0) > 8) { y0 = null; return; } else return;
+    }
+    e.preventDefault();
+    dy = Math.max(0, d);
+    if (e.timeStamp > lastT) speed = (y - lastY) / (e.timeStamp - lastT); // px per ms, for a flick
+    lastY = y; lastT = e.timeStamp;
+    sheet.style.transform = `translateY(${dy}px)`;
+    backdrop.style.opacity = String(Math.max(0, 1 - dy / sheet.offsetHeight));
+  }, { passive: false });
+  const end = () => {
+    if (!dragging) { y0 = null; return; }
+    dragging = false; y0 = null;
+    sheet.style.transition = backdrop.style.transition = 'transform .2s ease, opacity .2s ease';
+    if (dy > sheet.offsetHeight * 0.3 || (speed > 0.5 && dy > 30)) {
+      sheet.style.transform = 'translateY(100%)'; backdrop.style.opacity = '0';
+      timer = setTimeout(closeSheet, 200);
+    } else {
+      sheet.style.transform = ''; backdrop.style.opacity = '';
+      timer = setTimeout(resetSheetDrag, 200);
+    }
+  };
+  sheet.addEventListener('touchend', end);
+  sheet.addEventListener('touchcancel', end);
+}
 
 /* =========================================================
    SETUP
