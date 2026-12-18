@@ -39,8 +39,9 @@ if (localStorage.getItem('sk.game')) {
 const state = {
   setup: load(KEY.setup, { players: [], settings: structuredClone(BLANK_SETTINGS) }), // players and settings for the next game
   presets: load(KEY.presets, structuredClone(DEFAULT_PRESETS)),
-  games: load(KEY.games, []), // games in progress (and finished ones waiting for Save or Don't save)
+  games: load(KEY.games, []), // games in progress
   game: null, // the open game, one of state.games
+  results: null, // the game just finished, shown on the results screen (already saved to history)
   history: load(KEY.history, []), // finished games, newest first
   expr: '', // the score being entered, e.g. "3+4+5"
   view: load(KEY.view, 'simple'), // game screen: 'simple' scoreboard or 'sheet' (score sheet)
@@ -148,7 +149,7 @@ function show(screen) {
   if (screen === 'setup') renderSetup();
   if (screen === 'game') { renderGame(); wakeLock(true); } else wakeLock(false);
   if (screen === 'history') renderHistory();
-  if (screen === 'results') renderResults(state.game);
+  if (screen === 'results') renderResults(state.results);
 }
 
 // ---------- sheet (bottom modal) ----------
@@ -230,13 +231,12 @@ function renderGameList() {
   $('#players-title').classList.toggle('first', games.length === 0);
   $('#games-list').innerHTML = games.map((g) => {
     const t = totals(g);
-    const status = g.finished ? 'Finished' : `Round ${roundOf(g)}`;
     return `<div class="card game-item">
-      <div class="hh"><strong>${esc(gameName(g))}</strong><span class="muted small">${status} · ${agoStr(g.updated ?? g.started)}</span></div>
+      <div class="hh"><strong>${esc(gameName(g))}</strong><span class="muted small">Round ${roundOf(g)} · ${agoStr(g.updated ?? g.started)}</span></div>
       <div class="hs">${g.players.map((p, i) => `<span>${esc(p)} ${num(t[i])}</span>`).join('')}</div>
       <div class="row gap game-actions">
         <button class="btn small ghost danger" data-gdel="${g.id}">Discard</button>
-        <button class="btn small primary" data-gopen="${g.id}">${g.finished ? 'See results' : 'Resume'}</button>
+        <button class="btn small primary" data-gopen="${g.id}">Resume</button>
       </div>
     </div>`;
   }).join('');
@@ -369,7 +369,7 @@ function saveGame() {
 function openGame(g) {
   state.game = g; state.expr = ''; state.edit = null;
   saveGames();
-  show(g.finished ? 'results' : 'game');
+  show('game');
 }
 function pauseGame() {
   state.game = null;
@@ -750,7 +750,7 @@ function openEndSheet() {
   const neg = g.players.map(() => false); // per-row sign: false = add, true = subtract
   openSheet(`
     <h2>Final adjustments</h2>
-    <p class="muted small">Optional: bonus or penalty points before the results. Tap + / − to switch between adding and subtracting. Leave empty for none.</p>
+    <p class="muted small">Optional: bonus or penalty points before the game is saved. Tap + / − to switch between adding and subtracting. Leave empty for none.</p>
     ${g.players.map((p, i) => `
       <div class="adjust-row">
         <span class="an">${esc(p)}<span class="at">${num(t[i])}</span></span>
@@ -758,7 +758,7 @@ function openEndSheet() {
         <input data-adj="${i}" inputmode="numeric" placeholder="0" maxlength="5">
         <span class="anew" data-new="${i}"></span>
       </div>`).join('')}
-    <div class="menu"><button class="btn primary" data-act="finish">See results</button>
+    <div class="menu"><button class="btn primary" data-act="finish">Save &amp; see results</button>
     <button class="btn ghost" data-act="close">Cancel</button></div>`, (root) => {
     const value = (i) => {
       const n = parseInt(root.querySelector(`[data-adj="${i}"]`).value.replace(/\D/g, ''), 10) || 0;
@@ -844,21 +844,29 @@ function openTable(rec) {
   $('#table-scroll').scrollTop = 0;
 }
 
-// Finishing only marks the game finished: it stays in the list of games until the
-// results screen's Save or Don't save, so closing the app there loses nothing.
+// Finishing saves the game to history right away; the results screen can still take it
+// back into play (Back to game) or remove it (Discard).
 function finishGame(adjust) {
   const g = state.game;
   g.adjust = adjust;
   g.finished = Date.now();
-  saveGame();
+  saveToHistory(g);
+  state.results = g;
   closeSheet();
   show('results');
 }
+function removeFromHistory(g) {
+  state.history = state.history.filter((h) => h.id !== g.id);
+  save(KEY.history, state.history);
+}
 // Back to game: undo finishing, final adjustments included
 function unfinishGame() {
-  const g = state.game;
+  const g = state.results;
+  removeFromHistory(g);
   delete g.adjust; delete g.finished;
-  saveGame(); show('game');
+  state.results = null;
+  state.games.push(g);
+  openGame(g);
 }
 function saveToHistory(g) {
   state.history.unshift({
@@ -896,6 +904,7 @@ function renderResults(g) {
     <div class="row gap results-links">
       <button class="btn small" data-action="results-table">Score table</button>
       <button class="btn small ghost" data-action="results-back">Back to game</button>
+      <button class="btn small ghost danger" data-action="results-discard">Discard</button>
     </div>`;
 }
 
@@ -972,13 +981,13 @@ document.addEventListener('click', (e) => {
     case 'menu': openMenu(); break;
     case 'end-game': openEndSheet(); break;
     case 'undo': undo(); break;
-    case 'results-save': saveToHistory(state.game); show('setup'); break;
+    case 'results-done': state.results = null; show('setup'); break;
     case 'results-discard':
-      if (confirm("Discard this game? It won't be saved to history.")) { removeGame(state.game); show('setup'); }
+      if (confirm('Remove this game from History?')) { removeFromHistory(state.results); state.results = null; show('setup'); }
       break;
     case 'rematch': {
-      const last = state.game;
-      saveToHistory(last);
+      const last = state.results;
+      state.results = null;
       // next game starts with the next player in the order
       newGame(last.players, last, (last.start ?? 0) + 1);
       break;
@@ -987,7 +996,7 @@ document.addEventListener('click', (e) => {
     case 'show-history': show('history'); break;
     case 'history-back': show('setup'); break;
     case 'table-back': show(state.tableFrom || 'setup'); break;
-    case 'results-table': openTable(state.game); break;
+    case 'results-table': openTable(state.results); break;
   }
 });
 
@@ -1035,4 +1044,7 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 }
 
 // ---------- boot ----------
-show(!state.game ? 'setup' : state.game.finished ? 'results' : 'game');
+// a game finished by an earlier version but not yet saved: save it now
+for (const g of state.games.filter((x) => x.finished)) saveToHistory(g);
+if (state.game?.finished) state.game = null;
+show(state.game ? 'game' : 'setup');
