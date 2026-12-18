@@ -268,10 +268,9 @@ function openDeletePresets() {
   });
 }
 
-// quick-button editor
-function renderQuickEditor() {
-  const list = cfg().quick;
-  $('#quick-editor').innerHTML = list.length
+// quick-button editor: used on the start screen and in a game's settings
+function quickEditorHtml(list) {
+  return list.length
     ? list.map((q, i) => `
       <div class="qe-row">
         <input class="qe-label" data-qi="${i}" data-f="label" value="${esc(q.label)}" placeholder="Label" maxlength="16">
@@ -280,18 +279,24 @@ function renderQuickEditor() {
       </div>`).join('')
     : '<p class="muted small">No quick buttons.</p>';
 }
-$('#quick-editor').addEventListener('input', (e) => {
-  const el = e.target; if (!el.dataset.f) return;
-  const q = cfg().quick[+el.dataset.qi];
-  if (el.dataset.f === 'label') q.label = el.value;
-  else q.value = parseInt(el.value.replace('−', '-'), 10) || 0;
-  saveSetup();
-});
-$('#quick-editor').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-qrm]'); if (!b) return;
-  cfg().quick.splice(+b.dataset.qrm, 1);
-  saveSetup(); renderQuickEditor();
-});
+// list: returns the quick-button list to edit; changed: saves it
+function bindQuickEditor(box, list, changed) {
+  box.addEventListener('input', (e) => {
+    const el = e.target; if (!el.dataset.f) return;
+    const q = list()[+el.dataset.qi];
+    if (el.dataset.f === 'label') q.label = el.value;
+    else q.value = parseInt(el.value.replace('−', '-'), 10) || 0;
+    changed();
+  });
+  box.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-qrm]'); if (!b) return;
+    list().splice(+b.dataset.qrm, 1);
+    box.innerHTML = quickEditorHtml(list());
+    changed();
+  });
+}
+function renderQuickEditor() { $('#quick-editor').innerHTML = quickEditorHtml(cfg().quick); }
+bindQuickEditor($('#quick-editor'), () => cfg().quick, saveSetup);
 
 /* =========================================================
    GAME
@@ -479,7 +484,6 @@ function openPlayerSheet(p) {
       ${g.turns.length
         ? `<button class="btn" data-act="jump">Start next round with ${esc(g.players[p])}</button>`
         : p !== g.current ? `<button class="btn" data-act="jump">Let ${esc(g.players[p])} start</button>` : ''}
-      ${state.view === 'sheet' ? '' : '<button class="btn" data-act="sheet">Show score sheet</button>'}
       <button class="btn ghost" data-act="close">Close</button>
     </div>`, (root) => {
     root.addEventListener('click', (e) => {
@@ -491,7 +495,6 @@ function openPlayerSheet(p) {
         state.expr = ''; saveGame(); renderGame(); closeSheet();
         if (g.turns.length) toast(`Round ${roundOf(g)} starts with ${g.players[p]}`);
       }
-      if (b.dataset.act === 'sheet') { closeSheet(); setView('sheet'); }
       if (b.dataset.act === 'close') closeSheet();
     });
   });
@@ -559,23 +562,92 @@ function cancelEdit() {
 function openMenu() {
   openSheet(`
     <h2>Game</h2>
+    <div class="segmented menu-view">
+      <button data-view="simple" class="${state.view === 'sheet' ? '' : 'on'}">Simple</button>
+      <button data-view="sheet" class="${state.view === 'sheet' ? 'on' : ''}">Score sheet</button>
+    </div>
     <div class="menu">
-      <button class="btn primary" data-act="end">End game &amp; save result…</button>
-      <button class="btn" data-act="view">${state.view === 'sheet' ? 'Show simple view' : 'Show score sheet'}</button>
+      <button class="btn" data-act="settings">Game settings…</button>
       <button class="btn" data-act="setup">Back to start screen <span class="muted small">(game stays saved)</span></button>
+      <div class="menu-sep"></div>
+      <button class="btn primary" data-act="end">End game &amp; save result…</button>
       <button class="btn danger" data-act="abandon">Discard this game</button>
       <button class="btn ghost sheet-close" data-act="close">Close</button>
     </div>`, (root) => {
     root.addEventListener('click', (e) => {
+      const v = e.target.closest('[data-view]')?.dataset.view;
+      if (v) { closeSheet(); if (v !== state.view) setView(v); return; }
       const a = e.target.closest('[data-act]')?.dataset.act;
+      if (a === 'settings') openGameSettings();
       if (a === 'end') openEndSheet();
-      if (a === 'view') { closeSheet(); setView(state.view === 'sheet' ? 'simple' : 'sheet'); }
       if (a === 'setup') { closeSheet(); show('setup'); }
       if (a === 'abandon' && confirm('Discard this game? Scores will not be saved to history.')) {
         state.game = null; saveGame(); closeSheet(); show('setup');
       }
       if (a === 'close') closeSheet();
     });
+  });
+}
+
+// ----- game settings: what can change mid-game. Players can be renamed, but not added,
+// removed or reordered: turns refer to players by position. -----
+function openGameSettings() {
+  const g = state.game;
+  const changed = () => { saveGame(); renderGame(); };
+  openSheet(`
+    <h2>Game settings</h2>
+    <div class="label">Players</div>
+    <div class="rename-list">${g.players.map((p, i) => `
+      <input data-rn="${i}" value="${esc(p)}" maxlength="20" autocapitalize="words" autocomplete="off" aria-label="Name of player ${i + 1}">`).join('')}
+    </div>
+    <div class="rules">
+      <div class="rule-row">
+        <span>Winner</span>
+        <div class="segmented" id="gs-winner">
+          <button data-low="0" class="${g.low ? '' : 'on'}">Highest score</button>
+          <button data-low="1" class="${g.low ? 'on' : ''}">Lowest score</button>
+        </div>
+      </div>
+      <label class="rule-row">
+        <span>Play to</span>
+        <input id="gs-target" value="${g.target ?? ''}" inputmode="numeric" placeholder="no target" maxlength="5" autocomplete="off">
+        <span class="muted">points</span>
+      </label>
+    </div>
+    <div class="label">Quick buttons</div>
+    <div id="gs-quick">${quickEditorHtml(g.quick)}</div>
+    <button class="btn small" data-act="qadd">+ Add button</button>
+    <div class="menu"><button class="btn ghost sheet-close" data-act="close">Done</button></div>`, (root) => {
+    root.addEventListener('input', (e) => {
+      const el = e.target;
+      if (el.dataset.rn !== undefined) {
+        const name = el.value.trim().replace(/\s+/g, ' ');
+        if (name) { g.players[+el.dataset.rn] = name; changed(); }
+      }
+      if (el.id === 'gs-target') {
+        const n = parseInt(el.value.replace(/\D/g, ''), 10);
+        g.target = n > 0 ? n : null; changed();
+      }
+    });
+    // a name left empty goes back to the last one typed
+    root.addEventListener('focusout', (e) => {
+      const el = e.target;
+      if (el.dataset.rn !== undefined) el.value = g.players[+el.dataset.rn];
+    });
+    root.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.low !== undefined) {
+        g.low = b.dataset.low === '1';
+        for (const x of $('#gs-winner').children) x.classList.toggle('on', x === b);
+        changed();
+      }
+      if (b.dataset.act === 'qadd') {
+        g.quick.push({ label: 'Bonus', value: 10 });
+        $('#gs-quick').innerHTML = quickEditorHtml(g.quick); changed();
+      }
+      if (b.dataset.act === 'close') closeSheet();
+    });
+    bindQuickEditor($('#gs-quick'), () => g.quick, changed);
   });
 }
 

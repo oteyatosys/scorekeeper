@@ -155,11 +155,12 @@ input:focus { outline: 2px solid var(--accent-line); outline-offset: -1px; }
 .section-title .small { font-weight: 400; margin-left: 6px; }
 #quick-editor + .btn { margin-top: 2px; }
 .qe-row { display: flex; gap: 6px; margin-bottom: 6px; }
-.qe-row input {
+.qe-row .qe-label { flex: 1; }
+.rename-list { display: flex; flex-direction: column; gap: 6px; }
+.qe-row input, .rename-list input {
   min-width: 0; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line);
   background: var(--surface); color: var(--text); font-size: 16px;
 }
-.qe-row .qe-label { flex: 1; }
 .qe-row .qe-val { width: 80px; text-align: right; }
 .qe-row button { background: none; border: 0; color: var(--danger); width: 36px; font-size: 18px; }
 
@@ -308,6 +309,9 @@ input:focus { outline: 2px solid var(--accent-line); outline-offset: -1px; }
 .sheet .menu { display: flex; flex-direction: column; gap: 8px; }
 .sheet .menu .btn { text-align: left; padding: 14px 16px; }
 .sheet .menu .sheet-close { margin-top: 18px; } /* keep Close away from the button above it */
+.sheet .menu-view { margin-bottom: 14px; }
+.sheet .menu-sep { border-top: 1px solid var(--line); margin: 8px 0; }
+.sheet #gs-quick + .btn { margin-top: 2px; }
 
 .turns { list-style: none; padding: 0; margin: 0 0 12px; }
 .turns li { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
