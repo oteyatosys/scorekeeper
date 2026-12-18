@@ -19,7 +19,7 @@ const DEFAULT_PRESETS = [
 const BLANK_SETTINGS = { name: null, low: false, target: null, quick: [] };
 
 // ---------- storage ----------
-const KEY = { setup: 'sk.setup', presets: 'sk.presets', game: 'sk.game', history: 'sk.history', view: 'sk.view' };
+const KEY = { setup: 'sk.setup', presets: 'sk.presets', game: 'sk.game', history: 'sk.history', view: 'sk.view', order: 'sk.order' };
 function load(key, fallback) {
   try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; } catch { return fallback; }
 }
@@ -35,6 +35,7 @@ const state = {
   history: load(KEY.history, []), // finished games, newest first
   expr: '', // the score being entered, e.g. "3+4+5"
   view: load(KEY.view, 'simple'), // game screen: 'simple' scoreboard or 'sheet' (score sheet)
+  order: load(KEY.order, 'fixed'), // game screen: players in 'fixed' seating order, or from the round 'starter'
   edit: null, // score sheet: the cell being edited, { i, p, r } or { at, p, r } for an empty cell
   screen: 'setup',
 };
@@ -88,6 +89,21 @@ function roundOf(g) {
   const last = rows[rows.length - 1];
   if (!last) return 1;
   return g.newRound || last.cells[g.current] ? rows.length + 1 : rows.length;
+}
+// who starts the round the next score goes into: the first to score in it, or, before
+// anyone has, the player whose turn it is
+function roundStarter(g) {
+  const row = layoutRounds(g.turns, g.players.length)[roundOf(g) - 1];
+  let first = -1;
+  if (row) row.idx.forEach((ix, p) => { if (first < 0 || ix < row.idx[first]) first = p; });
+  return first < 0 ? g.current : first;
+}
+// the order players are shown in during a game: seating order, starting with the round
+// starter if the user chose that. Only the display changes; players keep their index.
+function displayOrder(g) {
+  const n = g.players.length;
+  const s = state.order === 'starter' ? roundStarter(g) : 0;
+  return g.players.map((_, k) => (s + k) % n);
 }
 function dateStr(ts) {
   return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) +
@@ -333,7 +349,8 @@ function renderGame() {
   $('#scoreboard').hidden = sheet;
   $('#game-sheet').hidden = !sheet;
   if (sheet) renderGameSheet(g);
-  else $('#scoreboard').innerHTML = g.players.map((p, i) => {
+  else $('#scoreboard').innerHTML = displayOrder(g).map((i) => {
+    const p = g.players[i];
     const last = lastScore(g, i);
     return `<li class="${i === g.current ? 'current' : ''} ${reached.includes(i) ? 'reached' : ''}" data-player="${i}">
       <span class="sb-name ${anyScore && lead.includes(i) ? 'lead' : ''}">${esc(p)}</span>
@@ -562,9 +579,21 @@ function cancelEdit() {
 function openMenu() {
   openSheet(`
     <h2>Game</h2>
-    <div class="segmented menu-view">
-      <button data-view="simple" class="${state.view === 'sheet' ? '' : 'on'}">Simple</button>
-      <button data-view="sheet" class="${state.view === 'sheet' ? 'on' : ''}">Score sheet</button>
+    <div class="rules menu-view">
+      <div class="rule-row">
+        <span>View</span>
+        <div class="segmented">
+          <button data-view="simple" class="${state.view === 'sheet' ? '' : 'on'}">Simple</button>
+          <button data-view="sheet" class="${state.view === 'sheet' ? 'on' : ''}">Score sheet</button>
+        </div>
+      </div>
+      <div class="rule-row">
+        <span>First</span>
+        <div class="segmented">
+          <button data-order="fixed" class="${state.order === 'starter' ? '' : 'on'}">Fixed</button>
+          <button data-order="starter" class="${state.order === 'starter' ? 'on' : ''}">Round starter</button>
+        </div>
+      </div>
     </div>
     <div class="menu">
       <button class="btn" data-act="settings">Game settings…</button>
@@ -577,6 +606,8 @@ function openMenu() {
     root.addEventListener('click', (e) => {
       const v = e.target.closest('[data-view]')?.dataset.view;
       if (v) { closeSheet(); if (v !== state.view) setView(v); return; }
+      const o = e.target.closest('[data-order]')?.dataset.order;
+      if (o) { closeSheet(); state.order = o; save(KEY.order, o); renderGame(); return; }
       const a = e.target.closest('[data-act]')?.dataset.act;
       if (a === 'settings') openGameSettings();
       if (a === 'end') openEndSheet();
@@ -713,10 +744,11 @@ function tableHtml(g, { live = false, edit = null } = {}) {
   if (live) { nextRow = roundOf(g) - 1; if (nextRow === rows.length) rows.push({ cells: Array(n) }); }
   if (!rows.length) rows.push({ cells: Array(n) });
 
+  const order = live ? displayOrder(g) : g.players.map((_, i) => i);
   const run = g.players.map(() => 0);
   let body = '';
   rows.forEach((row, r) => {
-    body += `<tr><th>${r + 1}</th>` + g.players.map((_, i) => {
+    body += `<tr><th>${r + 1}</th>` + order.map((i) => {
       const cell = row.cells[i];
       const editing = edit && edit.r === r && edit.p === i;
       // 'next' isn't styled; it marks where to scroll to
@@ -731,10 +763,10 @@ function tableHtml(g, { live = false, edit = null } = {}) {
         `<span class="tp">${fmt(cell.v)}</span></td>`;
     }).join('') + '</tr>';
   });
-  if (adj) body += `<tr class="adj"><th>Adj.</th>${adj.map((a) => `<td>${a ? `<span class="tt">${fmt(a)}</span>` : ''}</td>`).join('')}</tr>`;
+  if (adj) body += `<tr class="adj"><th>Adj.</th>${order.map((i) => adj[i]).map((a) => `<td>${a ? `<span class="tt">${fmt(a)}</span>` : ''}</td>`).join('')}</tr>`;
 
   return `
-    <thead><tr><th></th>${g.players.map((p, i) =>
+    <thead><tr><th></th>${order.map((i) => [g.players[i], i]).map(([p, i]) =>
       `<th class="${live && i === g.current && !edit ? 'cur' : ''}"${live ? ` data-name="${i}"` : ''}>` +
       `<span class="hn ${lead.includes(i) ? 'lead' : ''}">${esc(p)}</span><span class="ht">${num(t[i])}</span></th>`).join('')}</tr></thead>
     <tbody>${body}</tbody>`;
