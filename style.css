@@ -43,9 +43,14 @@ html, body { margin: 0; height: 100%; overflow: hidden; }
    or keep a stale height, which shifts everything up */
 body { position: fixed; inset: 0; }
 @media (display-mode: standalone) {
-  /* iOS 26 blurs the strip just below the status bar in home-screen apps. The page
-     starts below the status bar there (safe area 0), so use a fixed gap on all phones. */
-  :root { --top-gap: 26px; }
+  /* iOS 26 blurs the strip just below the status bar in home-screen apps. TEST: instead of
+     a 26px gap, cover the top edge with a solid fixed strip (full width, over 10px tall);
+     WebKit is reported to paint its colour there instead of the blur. */
+  :root { --top-gap: 0px; }
+  body::before {
+    content: ""; position: fixed; top: 0; left: 0; right: 0; height: 12px;
+    background: var(--bg); z-index: 5; pointer-events: none;
+  }
 }
 body {
   background: var(--bg);
