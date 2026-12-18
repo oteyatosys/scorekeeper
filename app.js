@@ -19,7 +19,8 @@ const DEFAULT_PRESETS = [
 const BLANK_SETTINGS = { name: null, low: false, target: null, quick: [] };
 
 // ---------- storage ----------
-const KEY = { setup: 'sk.setup', presets: 'sk.presets', game: 'sk.game', history: 'sk.history', view: 'sk.view', order: 'sk.order' };
+const KEY = { setup: 'sk.setup', presets: 'sk.presets', games: 'sk.games', current: 'sk.current',
+  history: 'sk.history', view: 'sk.view', order: 'sk.order' };
 function load(key, fallback) {
   try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; } catch { return fallback; }
 }
@@ -28,10 +29,18 @@ function save(key, value) {
   else localStorage.setItem(key, JSON.stringify(value));
 }
 
+// Earlier versions kept a single game in sk.game: move it into the list of games, open
+if (localStorage.getItem('sk.game')) {
+  const old = load('sk.game', null);
+  if (old) { save(KEY.games, [old, ...load(KEY.games, [])]); save(KEY.current, old.id); }
+  localStorage.removeItem('sk.game');
+}
+
 const state = {
   setup: load(KEY.setup, { players: [], settings: structuredClone(BLANK_SETTINGS) }), // players and settings for the next game
   presets: load(KEY.presets, structuredClone(DEFAULT_PRESETS)),
-  game: load(KEY.game, null), // the game in progress
+  games: load(KEY.games, []), // games in progress (and finished ones waiting for Save or Don't save)
+  game: null, // the open game, one of state.games
   history: load(KEY.history, []), // finished games, newest first
   expr: '', // the score being entered, e.g. "3+4+5"
   view: load(KEY.view, 'simple'), // game screen: 'simple' scoreboard or 'sheet' (score sheet)
@@ -39,6 +48,7 @@ const state = {
   edit: null, // score sheet: the cell being edited, { i, p, r } or { at, p, r } for an empty cell
   screen: 'setup',
 };
+state.game = state.games.find((g) => g.id === load(KEY.current, null)) ?? null;
 const cfg = () => state.setup.settings;
 function copySettings(p) {
   return { name: p.name ?? null, low: !!p.low, target: p.target ?? null, quick: structuredClone(p.quick ?? []) };
@@ -105,6 +115,14 @@ function displayOrder(g) {
   const s = state.order === 'starter' ? roundStarter(g) : 0;
   return g.players.map((_, k) => (s + k) % n);
 }
+// how long ago, for the list of games in progress
+function agoStr(ts) {
+  const min = Math.round((Date.now() - ts) / 60000);
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min ago`;
+  if (min < 24 * 60) return `${Math.round(min / 60)} h ago`;
+  return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+}
 function dateStr(ts) {
   return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) +
     ' · ' + new Date(ts).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
@@ -130,6 +148,7 @@ function show(screen) {
   if (screen === 'setup') renderSetup();
   if (screen === 'game') { renderGame(); wakeLock(true); } else wakeLock(false);
   if (screen === 'history') renderHistory();
+  if (screen === 'results') renderResults(state.game);
 }
 
 // ---------- sheet (bottom modal) ----------
@@ -201,14 +220,35 @@ function renderSetup() {
   if (document.activeElement !== ti) ti.value = cur.target ?? '';
   renderQuickEditor();
 
-  const g = state.game;
-  $('#resume-box').hidden = !g;
-  if (g) {
-    const t = totals(g);
-    $('#resume-info').textContent = `${gameName(g)} · Round ${roundOf(g)} · ` +
-      g.players.map((p, i) => `${p} ${num(t[i])}`).join(', ');
-  }
+  renderGameList();
 }
+
+// games in progress, most recently played first
+function renderGameList() {
+  const games = [...state.games].sort((a, b) => (b.updated ?? b.started) - (a.updated ?? a.started));
+  $('#games-wrap').hidden = games.length === 0;
+  $('#players-title').classList.toggle('first', games.length === 0);
+  $('#games-list').innerHTML = games.map((g) => {
+    const t = totals(g);
+    const status = g.finished ? 'Finished' : `Round ${roundOf(g)}`;
+    return `<div class="card game-item">
+      <div class="hh"><strong>${esc(gameName(g))}</strong><span class="muted small">${status} · ${agoStr(g.updated ?? g.started)}</span></div>
+      <div class="hs">${g.players.map((p, i) => `<span>${esc(p)} ${num(t[i])}</span>`).join('')}</div>
+      <div class="row gap game-actions">
+        <button class="btn small ghost danger" data-gdel="${g.id}">Discard</button>
+        <button class="btn small primary" data-gopen="${g.id}">${g.finished ? 'See results' : 'Resume'}</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+$('#games-list').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-gopen], [data-gdel]'); if (!b) return;
+  const g = state.games.find((x) => x.id === +(b.dataset.gopen ?? b.dataset.gdel)); if (!g) return;
+  if (b.dataset.gopen) return openGame(g);
+  if (confirm(`Discard ${gameName(g)} with ${g.players.join(', ')}? It won't be saved to history.`)) {
+    removeGame(g); renderSetup();
+  }
+});
 
 $('#name-form').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -317,17 +357,38 @@ bindQuickEditor($('#quick-editor'), () => cfg().quick, saveSetup);
 /* =========================================================
    GAME
    ========================================================= */
-function saveGame() { save(KEY.game, state.game); }
+// state.game is the open game; the others in state.games are paused
+function saveGames() {
+  save(KEY.games, state.games);
+  save(KEY.current, state.game?.id ?? null);
+}
+function saveGame() {
+  if (state.game) state.game.updated = Date.now();
+  saveGames();
+}
+function openGame(g) {
+  state.game = g; state.expr = ''; state.edit = null;
+  saveGames();
+  show(g.finished ? 'results' : 'game');
+}
+function pauseGame() {
+  state.game = null;
+  saveGames(); show('setup');
+}
+function removeGame(g) {
+  state.games = state.games.filter((x) => x !== g);
+  if (state.game === g) state.game = null;
+  saveGames();
+}
 
 // settings: the start screen's settings, or a finished game (for "Play again").
 // The game keeps its own copy, so later edits don't change a game in progress.
 function newGame(players, settings, start = 0) {
-  state.game = { id: Date.now(), name: settings.name ?? null,
+  const g = { id: Date.now(), name: settings.name ?? null,
     players: [...players], turns: [], current: start % players.length, start: start % players.length, started: Date.now(),
     target: settings.target ?? null, low: !!settings.low, quick: structuredClone(settings.quick ?? []) };
-  state.expr = '';
-  saveGame();
-  show('game');
+  state.games.push(g);
+  openGame(g);
 }
 
 function renderGame() {
@@ -597,10 +658,9 @@ function openMenu() {
     </div>
     <div class="menu">
       <button class="btn" data-act="settings">Game settings…</button>
-      <button class="btn" data-act="setup">Back to start screen <span class="muted small">(game stays saved)</span></button>
       <div class="menu-sep"></div>
-      <button class="btn primary" data-act="end">End game &amp; save result…</button>
-      <button class="btn danger" data-act="abandon">Discard this game</button>
+      <button class="btn" data-act="pause">Pause game</button>
+      <button class="btn primary" data-act="end">Finish game…</button>
       <button class="btn ghost sheet-close" data-act="close">Close</button>
     </div>`, (root) => {
     root.addEventListener('click', (e) => {
@@ -615,10 +675,7 @@ function openMenu() {
       const a = e.target.closest('[data-act]')?.dataset.act;
       if (a === 'settings') openGameSettings();
       if (a === 'end') openEndSheet();
-      if (a === 'setup') { closeSheet(); show('setup'); }
-      if (a === 'abandon' && confirm('Discard this game? Scores will not be saved to history.')) {
-        state.game = null; saveGame(); closeSheet(); show('setup');
-      }
+      if (a === 'pause') { closeSheet(); pauseGame(); }
       if (a === 'close') closeSheet();
     });
   });
@@ -693,7 +750,7 @@ function openEndSheet() {
   const neg = g.players.map(() => false); // per-row sign: false = add, true = subtract
   openSheet(`
     <h2>Final adjustments</h2>
-    <p class="muted small">Optional: bonus or penalty points before the game is saved. Tap + / − to switch between adding and subtracting. Leave empty for none.</p>
+    <p class="muted small">Optional: bonus or penalty points before the results. Tap + / − to switch between adding and subtracting. Leave empty for none.</p>
     ${g.players.map((p, i) => `
       <div class="adjust-row">
         <span class="an">${esc(p)}<span class="at">${num(t[i])}</span></span>
@@ -701,7 +758,7 @@ function openEndSheet() {
         <input data-adj="${i}" inputmode="numeric" placeholder="0" maxlength="5">
         <span class="anew" data-new="${i}"></span>
       </div>`).join('')}
-    <div class="menu"><button class="btn primary" data-act="finish">Finish game</button>
+    <div class="menu"><button class="btn primary" data-act="finish">See results</button>
     <button class="btn ghost" data-act="close">Cancel</button></div>`, (root) => {
     const value = (i) => {
       const n = parseInt(root.querySelector(`[data-adj="${i}"]`).value.replace(/\D/g, ''), 10) || 0;
@@ -787,23 +844,30 @@ function openTable(rec) {
   $('#table-scroll').scrollTop = 0;
 }
 
+// Finishing only marks the game finished: it stays in the list of games until the
+// results screen's Save or Don't save, so closing the app there loses nothing.
 function finishGame(adjust) {
   const g = state.game;
   g.adjust = adjust;
   g.finished = Date.now();
-  const t = totals(g);
-  const record = {
-    id: g.id, name: g.name ?? null, started: g.started, finished: g.finished,
-    players: g.players, totals: t, turns: g.turns.length, target: g.target ?? null, low: !!g.low,
-    log: g.turns.map(({ p, v, nr }) => (nr ? { p, v, nr } : { p, v })), adjust: g.adjust, // for the score table
-  };
-  state.history.unshift(record);
-  save(KEY.history, state.history);
-  state.lastFinished = g;
-  state.game = null; saveGame();
+  saveGame();
   closeSheet();
-  renderResults(record);
   show('results');
+}
+// Back to game: undo finishing, final adjustments included
+function unfinishGame() {
+  const g = state.game;
+  delete g.adjust; delete g.finished;
+  saveGame(); show('game');
+}
+function saveToHistory(g) {
+  state.history.unshift({
+    id: g.id, name: g.name ?? null, started: g.started, finished: g.finished,
+    players: g.players, totals: totals(g), turns: g.turns.length, target: g.target ?? null, low: !!g.low,
+    log: g.turns.map(({ p, v, nr }) => (nr ? { p, v, nr } : { p, v })), adjust: g.adjust, // for the score table
+  });
+  save(KEY.history, state.history);
+  removeGame(g);
 }
 
 function standingsHtml(players, t, low) {
@@ -815,19 +879,24 @@ function standingsHtml(players, t, low) {
   }).join('')}</ol>`;
 }
 
-function renderResults(rec) {
-  const win = leaders(rec.totals, rec.low);
-  const winners = win.map((i) => rec.players[i]);
-  const best = rec.totals[win[0]];
+function renderResults(g) {
+  if (!g) return;
+  const t = totals(g);
+  const win = leaders(t, g.low);
+  const winners = win.map((i) => g.players[i]);
+  const best = t[win[0]];
   $('#results-podium').innerHTML = `
     <div class="winner-banner">
       <div class="trophy">🏆</div>
       <div class="wn">${esc(winners.join(' & '))}</div>
-      <div class="muted">${winners.length > 1 ? 'tie' : 'wins'} with ${num(best)} points${rec.low ? ' (lowest wins)' : ''}</div>
+      <div class="muted">${winners.length > 1 ? 'tie' : 'wins'} with ${num(best)} points${g.low ? ' (lowest wins)' : ''}</div>
     </div>
-    ${standingsHtml(rec.players, rec.totals, rec.low)}
-    <p class="muted small" style="text-align:center">${gameName(rec)} · ${rec.turns} turns · saved to history</p>
-    <div style="text-align:center"><button class="btn small" data-action="results-table">Score table</button></div>`;
+    ${standingsHtml(g.players, t, g.low)}
+    <p class="muted small" style="text-align:center">${esc(gameName(g))} · ${g.turns.length} turn${g.turns.length === 1 ? '' : 's'}</p>
+    <div class="row gap results-links">
+      <button class="btn small" data-action="results-table">Score table</button>
+      <button class="btn small ghost" data-action="results-back">Back to game</button>
+    </div>`;
 }
 
 /* =========================================================
@@ -893,11 +962,7 @@ $('#history-list').addEventListener('click', (e) => {
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-action]'); if (!b) return;
   switch (b.dataset.action) {
-    case 'start':
-      if (state.game && !confirm('A game is in progress. Discard it and start a new one?')) return;
-      newGame(state.setup.players, cfg());
-      break;
-    case 'resume': show('game'); break;
+    case 'start': newGame(state.setup.players, cfg()); break;
     case 'quick-add':
       cfg().quick.push({ label: 'Bonus', value: 10 });
       saveSetup(); renderQuickEditor(); break;
@@ -907,17 +972,22 @@ document.addEventListener('click', (e) => {
     case 'menu': openMenu(); break;
     case 'end-game': openEndSheet(); break;
     case 'undo': undo(); break;
+    case 'results-save': saveToHistory(state.game); show('setup'); break;
+    case 'results-discard':
+      if (confirm("Discard this game? It won't be saved to history.")) { removeGame(state.game); show('setup'); }
+      break;
     case 'rematch': {
-      const last = state.lastFinished;
+      const last = state.game;
+      saveToHistory(last);
       // next game starts with the next player in the order
       newGame(last.players, last, (last.start ?? 0) + 1);
       break;
     }
-    case 'to-setup': show('setup'); break;
+    case 'results-back': unfinishGame(); break;
     case 'show-history': show('history'); break;
     case 'history-back': show('setup'); break;
     case 'table-back': show(state.tableFrom || 'setup'); break;
-    case 'results-table': openTable(state.lastFinished); break;
+    case 'results-table': openTable(state.game); break;
   }
 });
 
@@ -965,4 +1035,4 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 }
 
 // ---------- boot ----------
-show(state.game ? 'game' : 'setup');
+show(!state.game ? 'setup' : state.game.finished ? 'results' : 'game');

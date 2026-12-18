@@ -115,9 +115,15 @@ input:focus { outline: 2px solid var(--accent-line); outline-offset: -1px; }
   display: flex; gap: 10px; padding: 12px 16px calc(12px + var(--safe-bottom));
   border-top: 1px solid var(--line); background: var(--bg);
 }
+.results-actions { flex-wrap: wrap; }
+.results-actions .wide { flex-basis: 100%; }
+.results-links { justify-content: center; }
 
 /* ---------- setup ---------- */
-.resume { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 8px; border-color: var(--accent-line); }
+.game-item { margin-bottom: 10px; }
+.game-item .hh { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.game-item .hs { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 15px; }
+.game-item .game-actions { justify-content: flex-end; margin-top: 8px; }
 .name-form { display: flex; gap: 8px; }
 .name-form input {
   flex: 1; font-size: 18px; padding: 12px 14px; border-radius: 12px;

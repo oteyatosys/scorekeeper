@@ -8,10 +8,14 @@ A phone-friendly score keeper for games scored turn by turn: Triomino, card game
 - **Settings:** set whether the highest or lowest score wins, add an optional target score, and make quick buttons for common bonuses and penalties.
 - **Presets:** fill the settings in one tap. You can save your own settings as a preset. The built-in Triomino preset plays to 400, with Bridge +40, Hexagon +50, Start +10, Finish +25 and Draw −5.
 - **Scoring:** a big number pad. Use `+` and `−` to add up a score (`3 + 4 + 5`). A quick button types its value as a term, e.g. Draw, Draw, `12` gives `−5 − 5 + 12`. After you confirm, it's the next player's turn.
-- **Two views:** a simple scoreboard, or a score sheet with players as columns and rounds as rows, showing running totals. In the score sheet, tap a cell to correct a score or fill in a missed turn.
+- **Two views:** a simple scoreboard, or a score sheet with players as columns and rounds as rows, showing running totals. In the score sheet, tap a cell to correct a score or fill in a missed turn. Switch views from the menu.
 - **Rounds:** a round is one pass around the table. Tap a player and choose *Start next round with …* when a new round starts with someone else, as in Triomino after a player goes out.
+- **Who comes first:** under *First* in the menu, *Fixed* always lists players in seating order from the first player. *Round starter* rotates the scoreboard and score sheet so the player who starts the current round comes first. The whole column moves, past rounds included.
+- **Game settings:** during a game, open *Game settings* from the menu to rename players or change the winner, target score and quick buttons. Players can't be added, removed or reordered once the game has started.
+- **Several games at once:** *Pause game* in the menu parks a game, for example to play another game with more players. Paused games are listed on the start screen under *Games in progress*, where you can resume or discard them.
+- **Finishing:** *Finish game* in the menu lets you add final bonus or penalty points, then shows the results. Choose *Save* to add the game to History, *Don't save* to discard it, or *Save & play again* to start a new game with the same players. *Back to game* lets you keep playing if you finished by mistake.
 - **Target score:** when someone reaches it, a banner offers to finish the game. You decide when.
-- **History:** finished games with per-player stats, and the score sheet for each game.
+- **History:** saved games with per-player stats, and the score sheet for each game.
 
 All data stays on the phone, in the browser's localStorage.
 

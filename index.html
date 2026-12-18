@@ -24,15 +24,12 @@
   </header>
 
   <div class="scroll">
-    <div id="resume-box" class="card resume" hidden>
-      <div>
-        <strong>Game in progress</strong>
-        <div id="resume-info" class="muted"></div>
-      </div>
-      <button class="btn primary" data-action="resume">Resume</button>
+    <div id="games-wrap" hidden>
+      <h2 class="section-title first">Games in progress</h2>
+      <div id="games-list"></div>
     </div>
 
-    <label class="section-title first" for="name-input">Players</label>
+    <label id="players-title" class="section-title first" for="name-input">Players</label>
     <form id="name-form" class="name-form" autocomplete="off">
       <input id="name-input" type="text" placeholder="Type a name, press Enter" enterkeyhint="next" autocapitalize="words" maxlength="20">
       <button class="btn" type="submit">Add</button>
@@ -132,9 +129,10 @@
   <div class="scroll">
     <div id="results-podium"></div>
   </div>
-  <footer class="footer-actions">
-    <button class="btn ghost" data-action="to-setup">Done</button>
-    <button class="btn primary big" data-action="rematch">Play again</button>
+  <footer class="footer-actions results-actions">
+    <button class="btn wide" data-action="rematch">Save &amp; play again</button>
+    <button class="btn ghost danger" data-action="results-discard">Don't save</button>
+    <button class="btn primary big" data-action="results-save">Save</button>
   </footer>
 </section>
 
