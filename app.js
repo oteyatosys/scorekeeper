@@ -578,7 +578,7 @@ function cancelEdit() {
 // ----- game menu -----
 function openMenu() {
   openSheet(`
-    <h2>Game</h2>
+    <h2>Menu</h2>
     <div class="rules menu-view">
       <div class="rule-row">
         <span>View</span>
@@ -604,10 +604,14 @@ function openMenu() {
       <button class="btn ghost sheet-close" data-act="close">Close</button>
     </div>`, (root) => {
     root.addEventListener('click', (e) => {
-      const v = e.target.closest('[data-view]')?.dataset.view;
-      if (v) { closeSheet(); if (v !== state.view) setView(v); return; }
-      const o = e.target.closest('[data-order]')?.dataset.order;
-      if (o) { closeSheet(); state.order = o; save(KEY.order, o); renderGame(); return; }
+      // the view switches change the screen behind the menu, which stays open
+      const sw = e.target.closest('[data-view], [data-order]');
+      if (sw) {
+        for (const x of sw.parentElement.children) x.classList.toggle('on', x === sw);
+        if (sw.dataset.view && sw.dataset.view !== state.view) setView(sw.dataset.view);
+        if (sw.dataset.order) { state.order = sw.dataset.order; save(KEY.order, state.order); renderGame(); }
+        return;
+      }
       const a = e.target.closest('[data-act]')?.dataset.act;
       if (a === 'settings') openGameSettings();
       if (a === 'end') openEndSheet();
