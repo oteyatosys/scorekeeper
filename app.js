@@ -472,23 +472,14 @@ $('#scoreboard').addEventListener('click', (e) => {
 function openPlayerSheet(p) {
   const g = state.game;
   const t = totals(g);
-  const mine = g.turns.filter((turn) => turn.p === p);
-  // the simple view has no other way to see a player's turns; the score sheet shows them
-  const list = state.view === 'sheet' ? '' : mine.length ? `<ul class="turns">${mine.map((turn, k) => `
-      <li>
-        <span class="t-no">Turn ${k + 1}</span>
-        <span class="t-expr">${esc(turn.e)}</span>
-        <span class="t-val ${turn.v < 0 ? 'neg' : ''}">${fmt(turn.v)}</span>
-      </li>`).reverse().join('')}</ul>
-      <p class="muted small">To correct a score, open the score sheet from the Menu and tap the cell.</p>`
-    : '<p class="muted">No scores yet.</p>';
+  // the full turn history lives in the score sheet; this panel stays short
   openSheet(`
     <h2>${esc(g.players[p])} · ${num(t[p])}</h2>
-    ${list}
     <div class="menu">
       ${g.turns.length
         ? `<button class="btn" data-act="jump">Start next round with ${esc(g.players[p])}</button>`
         : p !== g.current ? `<button class="btn" data-act="jump">Let ${esc(g.players[p])} start</button>` : ''}
+      ${state.view === 'sheet' ? '' : '<button class="btn" data-act="sheet">Show score sheet</button>'}
       <button class="btn ghost" data-act="close">Close</button>
     </div>`, (root) => {
     root.addEventListener('click', (e) => {
@@ -500,6 +491,7 @@ function openPlayerSheet(p) {
         state.expr = ''; saveGame(); renderGame(); closeSheet();
         if (g.turns.length) toast(`Round ${roundOf(g)} starts with ${g.players[p]}`);
       }
+      if (b.dataset.act === 'sheet') { closeSheet(); setView('sheet'); }
       if (b.dataset.act === 'close') closeSheet();
     });
   });
