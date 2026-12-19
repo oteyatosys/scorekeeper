@@ -377,8 +377,8 @@ input:focus { outline: 2px solid var(--accent-line); outline-offset: -1px; }
   background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
 }
 .standings .place { width: 28px; font-weight: 700; color: var(--muted); }
-.standings li:first-child { border-color: var(--gold); }
-.standings li:first-child .place { color: var(--gold); }
+.standings li.win { border-color: var(--gold); }
+.standings li.win .place { color: var(--gold); }
 .standings .sn { flex: 1; font-weight: 600; font-size: 17px; }
 .standings .ss { font-weight: 700; font-size: 20px; font-variant-numeric: tabular-nums; }
 .winner-banner { text-align: center; padding: 16px 0 4px; }

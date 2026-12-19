@@ -1009,7 +1009,8 @@ function standingsHtml(players, t, low) {
   let place = 0, prev = null;
   return `<ol class="standings">${order.map((i, k) => {
     if (t[i] !== prev) place = k + 1; prev = t[i];
-    return `<li><span class="place">${place}.</span><span class="sn">${esc(players[i])}</span><span class="ss">${num(t[i])}</span></li>`;
+    // everyone in first place (a tie) gets the winner's gold outline
+    return `<li class="${place === 1 ? 'win' : ''}"><span class="place">${place}.</span><span class="sn">${esc(players[i])}</span><span class="ss">${num(t[i])}</span></li>`;
   }).join('')}</ol>`;
 }
 
