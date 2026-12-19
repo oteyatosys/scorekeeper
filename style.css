@@ -152,29 +152,23 @@ input:focus { outline: 2px solid var(--accent-line); outline-offset: -1px; }
 .recent { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
 .recent-label { font-weight: 600; font-size: 14px; color: var(--muted); }
 
-/* Start a game: one row per preset; the row starts it, Edit opens its settings */
+/* Choose a game: one row per preset; a row opens its settings */
 .start-list { display: flex; flex-direction: column; gap: 8px; }
 .start-row {
-  display: flex; align-items: stretch; background: var(--surface);
-  border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden;
+  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 12px 14px;
 }
-.start-row .sr-main {
-  flex: 1; display: flex; align-items: center; gap: 12px; min-width: 0;
-  background: none; border: 0; padding: 12px 14px; text-align: left;
-}
-.start-row .sr-main:active { background: var(--surface-2); }
-.start-row .sr-main:disabled { opacity: .5; }
+.start-row:active { background: var(--surface-2); }
 .start-row .sr-text { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .start-row strong { font-size: 17px; }
-.start-row .sr-go { color: var(--accent); font-size: 15px; }
-.start-row .sr-edit {
-  background: none; border: 0; border-left: 1px solid var(--line);
-  padding: 0 16px; color: var(--accent); font-weight: 600;
-}
-.start-row .sr-edit:active { background: var(--surface-2); }
+.start-row .sr-go { font-size: 26px; line-height: 1; color: var(--muted); }
 .new-game { margin-top: 10px; width: 100%; }
-.sheet .sp-actions { margin: 16px 0 6px; }
-.sheet .sp-actions .btn:disabled { opacity: .45; }
+.sheet .sp-start { margin-top: 18px; }
+.sheet .sp-start .btn:disabled { opacity: .45; }
+.sheet .sp-links { flex-wrap: wrap; margin-top: 10px; }
+.sheet .sp-links:not(:has(button:not([hidden]))) { display: none; }
+.rule-row input.np-name { flex: 1; width: auto; min-width: 0; text-align: left; }
 
 .segmented { display: flex; background: var(--surface-2); padding: 3px; border-radius: 12px; }
 .segmented button { flex: 1; border: 0; background: transparent; padding: 9px; border-radius: 10px; font-weight: 600; color: var(--muted); }
