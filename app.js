@@ -152,16 +152,28 @@ function show(screen) {
 }
 
 // ---------- sheet (bottom modal) ----------
+// A sheet is laid out like an iOS sheet: the title stays at the top and the main buttons
+// (marked data-foot) at the bottom; only what is between them scrolls.
 function openSheet(html, bind) {
   // fresh element each time, so listeners from earlier sheets don't pile up
   const old = $('#sheet-body');
   const body = old.cloneNode(false);
   old.replaceWith(body);
-  body.innerHTML = html;
+  const tmp = document.createElement('div');
+  tmp.innerHTML = html;
+  const part = (cls) => { const el = document.createElement('div'); el.className = cls; body.append(el); return el; };
+  const head = part('sheet-head'), scroll = part('sheet-scroll'), foot = part('sheet-foot');
+  for (const el of [...tmp.children]) {
+    (el.matches('h2') && !head.children.length && !scroll.children.length ? head : el.hasAttribute('data-foot') ? foot : scroll).append(el);
+  }
+  // a line above the buttons when there is more to scroll to
+  const edge = () => foot.classList.toggle('edge', scroll.scrollHeight > scroll.clientHeight + 1);
+  new MutationObserver(() => requestAnimationFrame(edge)).observe(scroll, { childList: true, subtree: true, attributes: true });
   resetSheetDrag();
   $('#sheet').hidden = false;
   $('#sheet-backdrop').hidden = false;
-  if (bind) bind($('#sheet-body'));
+  requestAnimationFrame(edge);
+  if (bind) bind(body);
 }
 function closeSheet() {
   $('#sheet').hidden = true; $('#sheet-backdrop').hidden = true;
@@ -169,8 +181,8 @@ function closeSheet() {
 }
 $('#sheet-backdrop').addEventListener('click', closeSheet);
 
-// Swipe down to close, as the grip at the top suggests. A drag only starts when the sheet
-// is scrolled to the top, so scrolling a long sheet doesn't close it; taps are unaffected.
+// Swipe down to close, as the grip at the top suggests. On the content, a drag only starts
+// when it is scrolled to the top, so scrolling a long sheet doesn't close it; taps are unaffected.
 function resetSheetDrag() {
   for (const el of [$('#sheet'), $('#sheet-backdrop')]) el.style.transform = el.style.transition = el.style.opacity = '';
 }
@@ -179,7 +191,9 @@ function resetSheetDrag() {
   let y0 = null, x0 = 0, dy = 0, dragging = false, lastY = 0, lastT = 0, speed = 0, timer = 0;
   sheet.addEventListener('touchstart', (e) => {
     clearTimeout(timer);
-    y0 = e.touches.length === 1 && sheet.scrollTop <= 0 ? e.touches[0].clientY : null;
+    // the fixed title and buttons always drag; the content only when scrolled to the top
+    const content = e.target.closest('.sheet-scroll');
+    y0 = e.touches.length === 1 && (!content || content.scrollTop <= 0) ? e.touches[0].clientY : null;
     x0 = e.touches[0].clientX; dy = 0; dragging = false; speed = 0;
     lastY = y0; lastT = e.timeStamp;
   }, { passive: true });
@@ -341,7 +355,7 @@ function openPresetPanel(preset) {
   openSheet(`
     <h2>${esc(preset.name)}</h2>
     ${settingsFieldsHtml(st)}
-    <div class="menu sp-start">
+    <div data-foot class="menu sp-start">
       <button class="btn primary" data-act="start" ${none ? 'disabled' : ''}>Start game</button>
       ${none ? '<p class="muted small">Add players on the start screen to start.</p>' : ''}
     </div>
@@ -349,7 +363,7 @@ function openPresetPanel(preset) {
       <button class="btn small" data-act="psave" hidden>${preset.std ? 'Save as new preset…' : `Save changes to ${esc(preset.name)}`}</button>
       ${preset.std ? '' : '<button class="btn small ghost danger" data-act="pdel">Delete preset</button>'}
     </div>
-    <div class="menu"><button class="btn ghost sheet-close" data-act="close">Close</button></div>`, (root) => {
+    <div data-foot class="menu"><button class="btn ghost sheet-close" data-act="close">Close</button></div>`, (root) => {
     const saveLink = root.querySelector('[data-act="psave"]');
     bindSettingsFields(root, st, () => { saveLink.hidden = settingsKey(st) === settingsKey(preset); });
     root.addEventListener('click', (e) => {
@@ -388,7 +402,7 @@ function openNewPresetPanel(base = BLANK_SETTINGS) {
       </label>
     </div>
     ${settingsFieldsHtml(st)}
-    <div class="menu sp-start">
+    <div data-foot class="menu sp-start">
       <button class="btn primary" data-act="create" disabled>Save preset</button>
       <button class="btn ghost sheet-close" data-act="close">Close</button>
     </div>`, (root) => {
@@ -687,7 +701,7 @@ function openPlayerSheet(p) {
   // the full turn history lives in the score sheet; this panel stays short
   openSheet(`
     <h2>${esc(g.players[p])} · ${num(t[p])}</h2>
-    <div class="menu">
+    <div data-foot class="menu">
       ${g.turns.length
         ? `<button class="btn" data-act="jump">Start next round with ${esc(g.players[p])}</button>`
         : p !== g.current ? `<button class="btn" data-act="jump">Let ${esc(g.players[p])} start</button>` : ''}
@@ -822,7 +836,7 @@ function openGameSettings() {
       <input data-rn="${i}" value="${esc(p)}" maxlength="20" autocapitalize="words" autocomplete="off" aria-label="Name of player ${i + 1}">`).join('')}
     </div>
     ${settingsFieldsHtml(g)}
-    <div class="menu"><button class="btn ghost sheet-close" data-act="close">Done</button></div>`, (root) => {
+    <div data-foot class="menu"><button class="btn ghost sheet-close" data-act="close">Done</button></div>`, (root) => {
     root.addEventListener('input', (e) => {
       const el = e.target;
       if (el.dataset.rn !== undefined) {
@@ -858,7 +872,7 @@ function openEndSheet() {
         <input data-adj="${i}" inputmode="numeric" placeholder="0" maxlength="5">
         <span class="anew" data-new="${i}"></span>
       </div>`).join('')}
-    <div class="menu"><button class="btn primary" data-act="finish">Save &amp; see results</button>
+    <div data-foot class="menu"><button class="btn primary" data-act="finish">Save &amp; see results</button>
     <button class="btn ghost" data-act="close">Cancel</button></div>`, (root) => {
     const value = (i) => {
       const n = parseInt(root.querySelector(`[data-adj="${i}"]`).value.replace(/\D/g, ''), 10) || 0;
