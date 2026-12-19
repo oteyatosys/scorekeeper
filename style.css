@@ -155,15 +155,8 @@ input:focus { outline: 2px solid var(--accent-line); outline-offset: -1px; }
 .recent { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
 .recent-label { font-weight: 600; font-size: 14px; color: var(--muted); }
 
-/* the Game card on the start screen: opens the Game panel */
-.game-card {
-  display: flex; align-items: center; gap: 12px; width: 100%;
-  text-align: left; font: inherit; color: inherit;
-}
-.game-card:active { background: var(--surface-2); }
-.game-card .gc-text { flex: 1; display: flex; flex-direction: column; gap: 3px; }
-.game-card strong { font-size: 17px; }
-.game-card .gc-arrow { font-size: 26px; line-height: 1; color: var(--muted); }
+/* the Game section on the start screen */
+.game-sum { margin: 10px 0 8px; }
 
 /* Game panel */
 .sheet .gp-presets { margin-bottom: 4px; }

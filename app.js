@@ -261,7 +261,7 @@ function renderSetup() {
   $('#recent-wrap').hidden = recent.length === 0;
   $('#recent-list').innerHTML = recent.map((r) => `<button class="chip" data-recent="${esc(r)}">+ ${esc(r)}</button>`).join('');
 
-  renderGameCard();
+  renderGameSection();
   renderGameList();
 }
 
@@ -311,24 +311,42 @@ $('#recent-list').addEventListener('click', (e) => {
   const b = e.target.closest('[data-recent]'); if (b) addPlayer(b.dataset.recent);
 });
 
-/* ----- the Game card and panel: settings for the next game -----
-   The settings are filled from a preset, or Custom (no preset). Changing a field after
-   choosing a preset marks it edited, and offers to update the preset. */
+/* ----- the Game section and panel: settings for the next game -----
+   Chips pick the game type: Standard (highest wins, no target, no quick buttons) or a
+   preset. Changing a setting turns Standard into Custom, and marks a preset edited, with
+   an offer to update it. The panel (Edit settings) is only needed to change settings. */
 const SETTING_KEYS = ['low', 'target', 'quick'];
+const settingsKey = (st) => JSON.stringify(SETTING_KEYS.map((k) => copySettings(st)[k]));
 const selectedPreset = () => state.presets.find((p) => p.name === cfg().name) ?? null;
-function isEdited(preset) {
-  return JSON.stringify(SETTING_KEYS.map((k) => copySettings(cfg())[k])) !==
-    JSON.stringify(SETTING_KEYS.map((k) => copySettings(preset)[k]));
-}
+const isEdited = (preset) => settingsKey(cfg()) !== settingsKey(preset);
+const isStandard = () => !selectedPreset() && settingsKey(cfg()) === settingsKey(BLANK_SETTINGS);
 function settingsSummary(st) {
   const n = st.quick.length;
-  return `${st.low ? 'Lowest' : 'Highest'} wins · ${st.target ? 'to ' + st.target : 'no target'} · ${n} quick button${n === 1 ? '' : 's'}`;
+  return `${st.low ? 'Lowest' : 'Highest'} wins · ${st.target ? 'to ' + st.target : 'no target'} · ${n ? n : 'no'} quick button${n === 1 ? '' : 's'}`;
 }
-function renderGameCard() {
-  const p = selectedPreset();
-  $('#game-card-name').textContent = p ? p.name + (isEdited(p) ? ' (edited)' : '') : 'Custom';
-  $('#game-card-sum').textContent = settingsSummary(cfg());
+// Standard, the presets, and Custom while the settings match none of them
+function gameChipsHtml() {
+  const p = selectedPreset(), std = isStandard();
+  return `<button class="chip ${std ? 'on' : ''}" data-standard>Standard</button>` +
+    state.presets.map((x, i) =>
+      `<button class="chip ${x === p ? 'on' : ''}" data-fill="${i}">${esc(x.name)}${x === p && isEdited(x) ? ' (edited)' : ''}</button>`).join('') +
+    (!p && !std ? '<button class="chip on" data-custom>Custom</button>' : '');
 }
+// a chip was tapped: fill its settings. Returns true if the settings changed.
+function pickGameChip(b) {
+  if (b.dataset.standard !== undefined && !isStandard()) state.setup.settings = structuredClone(BLANK_SETTINGS);
+  else if (b.dataset.fill !== undefined) state.setup.settings = copySettings(state.presets[+b.dataset.fill]);
+  else return false;
+  saveSetup(); renderGameSection();
+  return true;
+}
+function renderGameSection() {
+  $('#game-chips').innerHTML = gameChipsHtml();
+  $('#game-sum').textContent = settingsSummary(cfg());
+}
+$('#game-chips').addEventListener('click', (e) => {
+  const b = e.target.closest('.chip'); if (b) pickGameChip(b);
+});
 
 function openGamePanel() {
   openSheet(`
@@ -340,34 +358,31 @@ function openGamePanel() {
     // chips and links change as fields are edited; the fields keep focus
     const header = () => {
       const p = selectedPreset();
-      root.querySelector('.gp-presets').innerHTML = state.presets.map((x, i) =>
-        `<button class="chip ${x === p ? 'on' : ''}" data-fill="${i}">${esc(x.name)}${x === p && isEdited(x) ? ' (edited)' : ''}</button>`).join('') +
-        `<button class="chip ${p ? '' : 'on'}" data-custom>Custom</button>`;
-      root.querySelector('.gp-links').innerHTML = !p
-        ? '<button class="btn small" data-act="psave">Save as preset…</button>'
-        : isEdited(p)
+      root.querySelector('.gp-presets').innerHTML = gameChipsHtml();
+      root.querySelector('.gp-links').innerHTML = p
+        ? isEdited(p)
           ? `<button class="btn small" data-act="pupdate">Update ${esc(p.name)}</button><button class="btn small" data-act="psave">Save as new preset…</button>`
-          : `<button class="btn small ghost danger" data-act="pdel">Delete ${esc(p.name)}</button>`;
+          : `<button class="btn small ghost danger" data-act="pdel">Delete ${esc(p.name)}</button>`
+        : isStandard() ? '' : '<button class="btn small" data-act="psave">Save as preset…</button>';
     };
     header();
-    bindSettingsFields(root, cfg(), () => { saveSetup(); renderGameCard(); header(); });
+    bindSettingsFields(root, cfg(), () => { saveSetup(); renderGameSection(); header(); });
     root.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
-      if (b.dataset.fill !== undefined) { state.setup.settings = copySettings(state.presets[+b.dataset.fill]); saveSetup(); renderGameCard(); openGamePanel(); }
-      if (b.dataset.custom !== undefined && selectedPreset()) { state.setup.settings = structuredClone(BLANK_SETTINGS); saveSetup(); renderGameCard(); openGamePanel(); }
+      if (b.classList.contains('chip')) { if (pickGameChip(b)) openGamePanel(); return; }
       const a = b.dataset.act;
       if (a === 'psave') { if (saveAsPreset()) header(); }
       if (a === 'pupdate') {
         const p = selectedPreset();
         Object.assign(p, copySettings(cfg()), { name: p.name });
-        savePresets(); renderGameCard(); header(); toast(`Updated ${p.name}`);
+        savePresets(); renderGameSection(); header(); toast(`Updated ${p.name}`);
       }
       if (a === 'pdel') {
         const p = selectedPreset();
         if (!confirm(`Delete the preset “${p.name}”? The settings stay filled in.`)) return;
         state.presets.splice(state.presets.indexOf(p), 1);
         cfg().name = null;
-        savePresets(); saveSetup(); renderGameCard(); header();
+        savePresets(); saveSetup(); renderGameSection(); header();
       }
       if (a === 'close') closeSheet();
     });
@@ -382,7 +397,7 @@ function saveAsPreset() {
   const p = { id: existing?.id ?? 'p' + Date.now(), ...copySettings(cfg()), name };
   if (existing) state.presets[state.presets.indexOf(existing)] = p; else state.presets.push(p);
   cfg().name = name;
-  savePresets(); saveSetup(); renderGameCard();
+  savePresets(); saveSetup(); renderGameSection();
   toast(`Saved preset ${name}`);
   return true;
 }
