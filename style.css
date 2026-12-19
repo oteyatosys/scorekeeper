@@ -351,10 +351,6 @@ input:focus { outline: 2px solid var(--accent-line); outline-offset: -1px; }
 .sheet .menu-view { margin-bottom: 14px; }
 .sheet .menu-sep { border-top: 1px solid var(--line); margin: 8px 0; }
 
-.turns { list-style: none; padding: 0; margin: 0 0 12px; }
-.turns li { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
-.turns .t-expr { flex: 1; color: var(--muted); font-size: 14px; }
-.turns button { background: none; border: 0; color: var(--danger); font-size: 14px; padding: 4px 6px; }
 
 .adjust-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .adjust-row .an { flex: 1; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

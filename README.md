@@ -13,7 +13,7 @@ A phone-friendly score keeper for games scored turn by turn: Triomino, card game
 - **Who comes first:** under *First* in the menu, *Fixed* always lists players in seating order from the first player. *Round starter* rotates the scoreboard and score sheet so the player who starts the current round comes first. The whole column moves, past rounds included.
 - **Game settings:** during a game, open *Game settings* from the menu to rename players or change the winner, target score and quick buttons. Players can't be added, removed or reordered once the game has started.
 - **Several games at once:** *Pause game* in the menu parks a game, for example to play another game with more players. Paused games are listed on the start screen under *Games in progress*, where you can resume or discard them.
-- **Finishing:** *Finish game* in the menu lets you add final bonus or penalty points, then saves the game to History and shows the results. From there, *Play again* starts a new game with the same players. *Back to game* takes it out of History so you can keep playing if you finished by mistake, and *Discard* removes it from History.
+- **Finishing:** *Finish game* in the menu lets you add final bonus or penalty points, then saves the game to History and shows the results. From there, *Play again* starts a new game with the same players. *Back to game* takes it out of History so you can keep playing if you finished by mistake, and *Delete* removes it from History.
 - **Target score:** when someone reaches it, a banner offers to finish the game. You decide when.
 - **History:** saved games with per-player stats, and the score sheet for each game.
 
