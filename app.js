@@ -61,7 +61,8 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const fmt = (n) => (n > 0 ? '+' + n : n < 0 ? '−' + Math.abs(n) : '0');
 const num = (n) => (n < 0 ? '−' + Math.abs(n) : String(n));
 // display name of a game or history record (older ones only have a mode)
-const gameName = (g) => g.name ?? ({ triomino: 'Triomino', general: 'General' }[g.mode] || 'Game');
+// (a game without a name was started from Standard)
+const gameName = (g) => g.name ?? ({ triomino: 'Triomino', general: 'General' }[g.mode] || 'Standard');
 
 function totals(game) {
   const t = game.players.map(() => 0);
@@ -115,13 +116,23 @@ function displayOrder(g) {
   const s = state.order === 'starter' ? roundStarter(g) : 0;
   return g.players.map((_, k) => (s + k) % n);
 }
-// how long ago, for the list of games in progress
+// when, for lists of games: how long ago today, then Yesterday, then the date
 function agoStr(ts) {
   const min = Math.round((Date.now() - ts) / 60000);
+  const day = (d) => new Date(d).toDateString();
   if (min < 1) return 'just now';
   if (min < 60) return `${min} min ago`;
-  if (min < 24 * 60) return `${Math.round(min / 60)} h ago`;
-  return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  if (day(ts) === day(Date.now())) return `${Math.round(min / 60)} h ago`;
+  if (day(ts) === day(Date.now() - 864e5)) return 'Yesterday';
+  const sameYear = new Date(ts).getFullYear() === new Date().getFullYear();
+  return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
+}
+// "3 rounds" for a game or history record; records from older versions only have a turn count
+function roundsStr(g) {
+  const log = Array.isArray(g.turns) ? g.turns : g.log;
+  if (!log) return `${g.turns} turn${g.turns === 1 ? '' : 's'}`;
+  const n = layoutRounds(log, g.players.length).length;
+  return `${n} round${n === 1 ? '' : 's'}`;
 }
 function dateStr(ts) {
   return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) +
@@ -284,9 +295,10 @@ function renderGameList() {
   $('#players-title').classList.toggle('first', games.length === 0);
   $('#games-list').innerHTML = games.map((g) => {
     const t = totals(g);
+    const lead = g.turns.length ? leaders(t, g.low) : [];
     return `<div class="card game-item">
       <div class="hh"><strong>${esc(gameName(g))}</strong><span class="muted small">Round ${roundOf(g)} · ${agoStr(g.updated ?? g.started)}</span></div>
-      <div class="hs">${g.players.map((p, i) => `<span>${esc(p)} ${num(t[i])}</span>`).join('')}</div>
+      <div class="hs">${g.players.map((p, i) => `<span class="${lead.includes(i) ? 'w' : ''}">${esc(p)} ${num(t[i])}</span>`).join('')}</div>
       <div class="row gap game-actions">
         <button class="btn small ghost danger" data-gdel="${g.id}">Discard</button>
         <button class="btn small primary" data-gopen="${g.id}">Resume</button>
@@ -902,7 +914,7 @@ function openEndSheet() {
 }
 
 /* =========================================================
-   SCORE TABLE — players as columns, rounds as rows
+   SCORE SHEET — players as columns, rounds as rows
    ========================================================= */
 // g: a game in progress or a history record (turns are in g.turns or g.log).
 // live: the game being played (highlight whose turn it is, allow taps); edit: cell being edited
@@ -986,7 +998,7 @@ function saveToHistory(g) {
   state.history.unshift({
     id: g.id, name: g.name ?? null, started: g.started, finished: g.finished,
     players: g.players, totals: totals(g), turns: g.turns.length, target: g.target ?? null, low: !!g.low,
-    log: g.turns.map(({ p, v, nr }) => (nr ? { p, v, nr } : { p, v })), adjust: g.adjust, // for the score table
+    log: g.turns.map(({ p, v, nr }) => (nr ? { p, v, nr } : { p, v })), adjust: g.adjust, // for the score sheet
   });
   save(KEY.history, state.history);
   removeGame(g);
@@ -1014,11 +1026,11 @@ function renderResults(g) {
       <div class="muted">${winners.length > 1 ? 'tie' : 'wins'} with ${num(best)} points${g.low ? ' (lowest wins)' : ''}</div>
     </div>
     ${standingsHtml(g.players, t, g.low)}
-    <p class="muted small" style="text-align:center">${esc(gameName(g))} · ${g.turns.length} turn${g.turns.length === 1 ? '' : 's'}</p>
+    <p class="muted small" style="text-align:center">${esc(gameName(g))} · ${roundsStr(g)}</p>
     <div class="row gap results-links">
-      <button class="btn small" data-action="results-table">Score table</button>
+      <button class="btn small" data-action="results-table">Score sheet</button>
       <button class="btn small ghost" data-action="results-back">Back to game</button>
-      <button class="btn small ghost danger" data-action="results-discard">Discard</button>
+      <button class="btn small ghost danger" data-action="results-delete">Delete</button>
     </div>`;
 }
 
@@ -1047,24 +1059,24 @@ function renderHistory() {
   }
   const rows = Object.values(s).sort((a, b) => b.wins - a.wins || b.wins / b.played - a.wins / a.played);
   $('#stats').innerHTML = `
-    <div class="label">Players</div>
+    <h2 class="section-title first">Player stats</h2>
     <table class="stats-table">
       <tr><th>Name</th><th>Games</th><th>Wins</th><th>Best</th><th>Avg</th></tr>
       ${rows.map((r) => `<tr><td>${esc(r.name)}</td><td>${r.played}</td><td>${r.wins}</td><td>${r.best === -Infinity ? '–' : num(r.best)}</td><td>${num(Math.round(r.sum / r.played))}</td></tr>`).join('')}
     </table>
-    <div class="label">Games</div>`;
+    <h2 class="section-title">Games</h2>`;
 
   $('#history-list').innerHTML = h.map((g, gi) => {
     const win = leaders(g.totals, g.low);
     const order = g.players.map((_, i) => i).sort((a, b) => (g.low ? g.totals[a] - g.totals[b] : g.totals[b] - g.totals[a]));
     return `<div class="card hist-item">
-      <div class="hh"><strong>${gameName(g)}${g.low ? ' <span class="muted small">· lowest wins</span>' : ''}</strong><span class="muted small">${dateStr(g.finished)}</span></div>
+      <div class="hh"><strong>${esc(gameName(g))}${g.low ? ' <span class="muted small">· lowest wins</span>' : ''}</strong><span class="muted small">${agoStr(g.finished)}</span></div>
       <div class="hs">${order.map((i) => `<span class="${win.includes(i) ? 'w' : ''}">${esc(g.players[i])} ${num(g.totals[i])}</span>`).join('')}</div>
       <div class="row" style="justify-content:space-between;margin-top:8px">
-        <span class="muted small">${g.turns} turns</span>
+        <span class="muted small">${roundsStr(g)}</span>
         <span class="row gap">
-          ${g.log ? `<button class="btn small" data-htable="${gi}">Table</button>` : ''}
           <button class="btn small ghost danger" data-hdel="${gi}">Delete</button>
+          ${g.log ? `<button class="btn small" data-htable="${gi}">Score sheet</button>` : ''}
         </span>
       </div>
     </div>`;
@@ -1090,8 +1102,8 @@ document.addEventListener('click', (e) => {
     case 'end-game': openEndSheet(); break;
     case 'undo': undo(); break;
     case 'results-done': state.results = null; show('setup'); break;
-    case 'results-discard':
-      if (confirm('Remove this game from History?')) { removeFromHistory(state.results); state.results = null; show('setup'); }
+    case 'results-delete':
+      if (confirm('Delete this game from History?')) { removeFromHistory(state.results); state.results = null; show('setup'); }
       break;
     case 'rematch': {
       const last = state.results;

@@ -338,6 +338,8 @@ input:focus { outline: 2px solid var(--accent-line); outline-offset: -1px; }
 .sheet-foot:not(:empty) { padding-top: 12px; }
 .sheet-foot.edge { border-top: 1px solid var(--line); }
 .sheet .sheet-foot .menu .sheet-close { margin-top: 0; }
+/* the main buttons at the bottom of a panel are centred, like on screens; menu items stay left */
+.sheet .sheet-foot .menu .btn { text-align: center; }
 .sheet .sheet-foot .sp-start { margin-top: 0; }
 .sheet-foot > * + * { margin-top: 8px; }
 @keyframes up { from { transform: translateY(40px); opacity: 0; } }
@@ -386,8 +388,9 @@ input:focus { outline: 2px solid var(--accent-line); outline-offset: -1px; }
 .hist-item { margin-bottom: 10px; }
 .hist-item .hh { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 .hist-item .hs { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 15px; }
-.hist-item .hs .w { font-weight: 700; }
-.hist-item .hs .w::before { content: "★ "; color: var(--gold); }
+/* the winner (History) or leader (games in progress) */
+.hs .w { font-weight: 700; }
+.hs .w::before { content: "★ "; color: var(--gold); }
 .stats-table { width: 100%; border-collapse: collapse; margin-bottom: 16px; font-variant-numeric: tabular-nums; }
 .stats-table th, .stats-table td { padding: 6px 4px; text-align: right; border-bottom: 1px solid var(--line); }
 .stats-table th:first-child, .stats-table td:first-child { text-align: left; }

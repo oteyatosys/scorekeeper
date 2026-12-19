@@ -37,7 +37,7 @@ When you change files, bump `VERSION` in `sw.js`. Installed copies then download
 
 | File | What it does |
 |---|---|
-| `index.html` | All screens: start, game, results, history, score table |
+| `index.html` | All screens: start, game, results, history, score sheet |
 | `app.js` | App logic and rendering, in plain JavaScript |
 | `style.css` | Styles, with light and dark theme colours as CSS variables at the top |
 | `sw.js` | Service worker for offline use and updates |
