@@ -323,7 +323,7 @@ $('#recent-list').addEventListener('click', (e) => {
   const b = e.target.closest('[data-recent]'); if (b) addPlayer(b.dataset.recent);
 });
 
-/* ----- Choose a game: Standard and the presets, most recently played first. A row opens
+/* ----- New game: Standard and the presets, most recently played first. A row opens
    the game's settings, where the game is started; changes there apply to that game only,
    unless saved to the preset. + New preset creates one. Standard is built in. ----- */
 const SETTING_KEYS = ['low', 'target', 'quick'];
